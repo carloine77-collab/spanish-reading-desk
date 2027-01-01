@@ -105,6 +105,13 @@ function flattenParagraphs(language) {
   }).filter(p => p && p.id);
 }
 function renderReader() {
+  // Keep each language pane at its current reading position when interactions
+  // (vocabulary, annotations, highlights) cause the reader DOM to be rebuilt.
+  const previousScroll = {
+    original: $('[data-scroll-language="original"]')?.scrollTop ?? 0,
+    translation: $('[data-scroll-language="translation"]')?.scrollTop ?? 0
+  };
+  const hadReaderPanes = Boolean(document.querySelector('[data-scroll-language="original"]') || document.querySelector('[data-scroll-language="translation"]'));
   const originals = flattenParagraphs("original");
   const translations = flattenParagraphs("translation");
   $("#reader-empty").hidden = originals.length > 0 || translations.length > 0;
@@ -118,6 +125,12 @@ function renderReader() {
   $("#reader-content").innerHTML = '<div class="reader-column original"><div class="column-scroll" data-scroll-language="original"><div class="column-label">ESPAÑOL · ORIGINAL</div>' + original + '</div></div><div class="reader-column translation"><div class="column-scroll" data-scroll-language="translation"><div class="column-label">中文 · 译文</div>' + translation + '</div></div>';
   bindColumnScroll();
   bindParagraphHover();
+  if (hadReaderPanes) {
+    const originalPane = $('[data-scroll-language="original"]');
+    const translationPane = $('[data-scroll-language="translation"]');
+    if (originalPane) originalPane.scrollTop = previousScroll.original;
+    if (translationPane) translationPane.scrollTop = previousScroll.translation;
+  }
 }
 function paragraphHTML(paragraph, language) {
   const text = paragraph.text || "";
