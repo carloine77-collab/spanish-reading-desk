@@ -1,6 +1,6 @@
 const DB_NAME = "spanish-reading-desk";
-const DB_VERSION = 1;
-const STORES = ["vocabulary", "highlights", "annotations", "chapterNotes", "progress"];
+const DB_VERSION = 2;
+const STORES = ["vocabulary", "highlights", "annotations", "chapterNotes", "progress", "readingTime"];
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
@@ -12,6 +12,7 @@ function openDatabase() {
       if (!db.objectStoreNames.contains("annotations")) db.createObjectStore("annotations", { keyPath: "id" });
       if (!db.objectStoreNames.contains("chapterNotes")) db.createObjectStore("chapterNotes", { keyPath: "key" });
       if (!db.objectStoreNames.contains("progress")) db.createObjectStore("progress", { keyPath: "bookId" });
+      if (!db.objectStoreNames.contains("readingTime")) db.createObjectStore("readingTime", { keyPath: "key" });
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
