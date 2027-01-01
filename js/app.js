@@ -599,15 +599,22 @@ async function flushReadingTime() {
 function updateReadingTimeDisplay() {
   if (!state.book) return;
   const records = state.readingTimeCache.filter(item => item.bookId === state.book.id);
-  let total = records.reduce((sum, item) => sum + (Number(item.seconds) || 0), 0);
-  let today = records.filter(item => item.date === localDateKey()).reduce((sum, item) => sum + (Number(item.seconds) || 0), 0);
-  if (readingClock?.bookId === state.book.id) {
-    const liveSeconds = Math.floor((readingClock.pendingMs + (readingClock.running ? performance.now() - readingClock.lastTick : 0)) / 1000);
-    total += liveSeconds;
-    today += liveSeconds;
-  }
+  const daily = new Map(records.map(item => [item.date, Number(item.seconds) || 0]));
+  const liveSeconds = readingClock?.bookId === state.book.id
+    ? Math.floor((readingClock.pendingMs + (readingClock.running ? performance.now() - readingClock.lastTick : 0)) / 1000)
+    : 0;
+  const todayKey = localDateKey();
+  if (liveSeconds) daily.set(todayKey, (daily.get(todayKey) || 0) + liveSeconds);
+  const total = [...daily.values()].reduce((sum, seconds) => sum + seconds, 0);
+  const today = daily.get(todayKey) || 0;
   const target = $("#reading-time");
   if (target) target.textContent = "本书累计 " + formatDuration(total) + " · 今日 " + formatDuration(today);
+  const history = $("#reading-time-history");
+  if (history) {
+    const recent = [...daily.entries()].filter(([, seconds]) => seconds > 0).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 7);
+    history.innerHTML = recent.map(([date, seconds]) => '<span><time>' + esc(date) + '</time> ' + formatDuration(seconds) + '</span>').join("");
+    history.hidden = recent.length === 0;
+  }
 }
 
 async function updateVocabularyCount() {
