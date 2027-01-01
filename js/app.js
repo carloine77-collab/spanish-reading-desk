@@ -272,7 +272,7 @@ function bindSelectionTools() {
   $("#add-word").addEventListener("click", async () => {
     const word = state.currentWord;
     const key = word.toLocaleLowerCase("es").normalize("NFC");
-    await put("vocabulary", { key, word, createdAt: new Date().toISOString() });
+    const existing = await get("vocabulary", key);\n    await put("vocabulary", { ...(existing || {}), key, word, createdAt: existing?.createdAt || new Date().toISOString() });
     state.vocabularyCache = await getAll("vocabulary");
     if (state.chapterData) renderReader();
     hideFloating(); updateVocabularyCount();
@@ -391,17 +391,34 @@ async function updateVocabularyCount() {
   $("#vocab-count").textContent = count;
   $("#vocab-total").textContent = count + " WORDS";
 }
+function dateKey(value) {
+  if (!value) return "日期未知";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "日期未知";
+  return date.getFullYear() + "-" + String(date.getMonth()+1).padStart(2,"0") + "-" + String(date.getDate()).padStart(2,"0");
+}
+function dateMatches(item, from, to) {
+  const day = dateKey(item.createdAt);
+  if (day === "日期未知") return !from && !to;
+  return (!from || day >= from) && (!to || day <= to);
+}
 async function renderVocabulary() {
   const query = $("#vocab-search").value.trim().toLocaleLowerCase("es");
+  const from = $("#vocab-from").value, to = $("#vocab-to").value;
   const allWords = await getAll("vocabulary");
   state.vocabularyCache = allWords;
-  const words = allWords.filter(item => item.word.toLocaleLowerCase("es").includes(query)).sort((a,b) => a.word.localeCompare(b.word,"es"));
-  $("#vocab-search-count").textContent = words.length + " WORDS";
+  const words = allWords.filter(item => item.word.toLocaleLowerCase("es").includes(query) && dateMatches(item, from, to)).sort((a,b) => dateKey(b.createdAt).localeCompare(dateKey(a.createdAt)) || a.word.localeCompare(b.word,"es"));
+  $("#vocab-search-count").textContent = String(words.length);
   $("#vocab-empty").hidden = words.length > 0;
-  $("#vocab-list").innerHTML = words.map(item => '<div class="vocab-item"><strong>' + esc(item.word) + '</strong><button type="button" data-delete-word="' + esc(item.key) + '" aria-label="删除 ' + esc(item.word) + '">×</button></div>').join("");
+  const groups = new Map();
+  for (const item of words) { const day = dateKey(item.createdAt); if (!groups.has(day)) groups.set(day, []); groups.get(day).push(item); }
+  $("#vocab-list").innerHTML = [...groups].map(([day, items]) => '<section class="vocab-day"><h2>' + esc(day) + '</h2><div class="vocab-day-words">' + items.map(item => '<div class="vocab-item"><strong>' + esc(item.word) + '</strong><button type="button" data-delete-word="' + esc(item.key) + '" aria-label="删除 ' + esc(item.word) + '">×</button></div>').join("") + '</div></section>').join("");
   $("#vocab-list").querySelectorAll("[data-delete-word]").forEach(button => button.addEventListener("click", async () => { await remove("vocabulary", button.dataset.deleteWord); state.vocabularyCache = await getAll("vocabulary"); await renderVocabulary(); if (state.chapterData) renderReader(); await updateVocabularyCount(); }));
 }
-function bindVocabulary() { $("#vocab-search").addEventListener("input", renderVocabulary); }
+function bindVocabulary() {
+  ["vocab-search","vocab-from","vocab-to"].forEach(id => $("#"+id).addEventListener(id === "vocab-search" ? "input" : "change", renderVocabulary));
+  $("#vocab-date-clear").addEventListener("click", () => { $("#vocab-from").value = ""; $("#vocab-to").value = ""; renderVocabulary(); });
+}
 function download(filename, content, type="text/plain;charset=utf-8") {
   const blob = new Blob([content], {type}); const url = URL.createObjectURL(blob);
   const a = document.createElement("a"); a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url);
@@ -472,8 +489,10 @@ function bindExports() {
   document.querySelectorAll("[data-export]").forEach(button => button.addEventListener("click", async () => {
     const action = button.dataset.export;
     if (action === "vocab-txt" || action === "vocab-csv") {
-      const words = (await getAll("vocabulary")).sort((a,b)=>a.word.localeCompare(b.word,"es")).map(x=>x.word);
-      download(action==="vocab-txt"?"vocabulary.txt":"vocabulary.csv",action==="vocab-txt"?words.join("\n"):["word",...words.map(csvCell)].join("\n"),action==="vocab-csv"?"text/csv;charset=utf-8":"text/plain;charset=utf-8");
+      const from = $("#export-vocab-from").value, to = $("#export-vocab-to").value;
+      const words = (await getAll("vocabulary")).filter(item => dateMatches(item, from, to)).sort((a,b)=>dateKey(a.createdAt).localeCompare(dateKey(b.createdAt)) || a.word.localeCompare(b.word,"es"));
+      const content = action==="vocab-txt" ? words.map(item => dateKey(item.createdAt) + "\\t" + item.word).join("\\n") : ["date,word",...words.map(item=>[dateKey(item.createdAt),item.word].map(csvCell).join(","))].join("\\n");
+      download(action==="vocab-txt"?"vocabulary.txt":"vocabulary.csv",content,action==="vocab-csv"?"text/csv;charset=utf-8":"text/plain;charset=utf-8");
     } else if (action.startsWith("highlights-")) exportHighlights(action.endsWith("csv")?"csv":"txt");
     else if (action.startsWith("notes-")) exportNotes(action.endsWith("md")?"md":"txt");
     else if (action==="archive-md") exportArchive();
