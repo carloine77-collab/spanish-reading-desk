@@ -25,7 +25,11 @@ async function transaction(storeName, mode, operation) {
     const store = tx.objectStore(storeName);
     let result;
     try { result = operation(store); } catch (error) { reject(error); db.close(); return; }
-    tx.oncomplete = () => { db.close(); resolve(result?.result ?? result); };
+    tx.oncomplete = () => {
+    const value = result && typeof result === "object" && "result" in result ? result.result : result;
+    db.close();
+    resolve(value);
+  };
     tx.onerror = () => { db.close(); reject(tx.error); };
     tx.onabort = () => { db.close(); reject(tx.error); };
   });
