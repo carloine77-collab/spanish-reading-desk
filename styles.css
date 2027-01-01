@@ -48,3 +48,5 @@
 .reader-sentence.linked-hover{background:#e9eee5;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 
 .book-reading-time{display:block;margin-top:7px;color:var(--accent);font-size:10px;font-variant-numeric:tabular-nums}.reader-status{align-items:center;flex-wrap:wrap;gap:8px 18px}#reading-time{color:var(--accent-dark);font-variant-numeric:tabular-nums}
+
+.reading-time-history{display:flex;flex-wrap:wrap;gap:7px 16px;margin:-10px 0 22px;color:var(--muted);font-size:10px;font-variant-numeric:tabular-nums}.reading-time-history[hidden]{display:none}.reading-time-history time{color:var(--accent-dark);margin-right:4px}
