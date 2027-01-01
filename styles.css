@@ -46,3 +46,5 @@
 /* Sentence-level bilingual alignment and hover tracking. */
 .reader-sentence{border-radius:2px;transition:background .12s}
 .reader-sentence.linked-hover{background:#e9eee5;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+
+.book-reading-time{display:block;margin-top:7px;color:var(--accent);font-size:10px;font-variant-numeric:tabular-nums}.reader-status{align-items:center;flex-wrap:wrap;gap:8px 18px}#reading-time{color:var(--accent-dark);font-variant-numeric:tabular-nums}
