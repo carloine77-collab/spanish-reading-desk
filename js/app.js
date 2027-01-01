@@ -1,11 +1,19 @@
 import { getAll, get, put, remove, exportPersonalData, importPersonalData } from "./storage.js";
 
 const $ = selector => document.querySelector(selector);
-const state = { manifest: null, book: null, chapter: null, chapterData: null, sentenceAlignment: null, mode: "parallel", selection: null, editingAnnotationId: null, activeHighlightId: null, annotationCache: [], vocabularyCache: [], fontSize: 17, lineHeight: 1.9, readingWidth: 1080 };
+const state = { manifest: null, book: null, chapter: null, chapterData: null, sentenceAlignment: null, mode: "parallel", selection: null, editingAnnotationId: null, activeHighlightId: null, annotationCache: [], vocabularyCache: [], readingTimeCache: [], fontSize: 17, lineHeight: 1.9, readingWidth: 1080 };
 const COLOR_CLASSES = { yellow: "mark-yellow", blue: "mark-blue", green: "mark-green", pink: "mark-pink" };
 const uid = prefix => prefix + "-" + crypto.randomUUID();
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 const chapterKey = (bookId, chapterId) => bookId + "::" + chapterId;
+const localDateKey = (date = new Date()) => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+function formatDuration(seconds) {
+  const totalMinutes = Math.floor(Math.max(0, seconds) / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours) return hours + "小时" + (minutes ? " " + minutes + "分钟" : "");
+  return totalMinutes + "分钟";
+}
 
 async function init() {
   bindNavigation();
@@ -13,10 +21,12 @@ async function init() {
   bindSelectionTools();
   bindVocabulary();
   bindExports();
+  bindReadingTimeTracking();
   try {
     const response = await fetch("./data/library.json");
     if (!response.ok) throw new Error("无法读取书架数据");
     state.manifest = await response.json();
+    state.readingTimeCache = await getAll("readingTime");
     renderLibrary();
     updateVocabularyCount();
   } catch (error) {
@@ -32,10 +42,12 @@ function bindNavigation() {
   $("#back-to-library").addEventListener("click", () => showView("library"));
 }
 function showView(name) {
+  if (name !== "reader") pauseReadingClock();
   for (const id of ["library","reader","vocabulary","export"]) $("#" + id + "-view").hidden = id !== name;
   for (const id of ["library","vocabulary","export"]) $("#nav-" + id)?.classList.toggle("active", id === name);
   hideFloating();
   window.scrollTo({ top: 0, behavior: "instant" });
+  if (name === "reader") syncReadingClock();
 }
 function renderLibrary() {
   const books = state.manifest?.books || [];
@@ -44,7 +56,8 @@ function renderLibrary() {
   $("#book-grid").innerHTML = books.map((book, index) => {
     const color = book.coverColor || ["#e7e5d9","#e5e9e2","#e9e1dc","#e3e6e9"][index % 4];
     const cover = book.cover ? '<img src="' + esc(book.cover) + '" alt="" loading="lazy">' : '<div class="cover-inner"><span class="cover-number">' + String(index + 1).padStart(2,"0") + '</span><span class="cover-title">' + esc(book.title) + '</span><span class="cover-author">' + esc(book.author || "") + '</span></div>';
-    return '<button class="book-card" data-book-id="' + esc(book.id) + '" type="button"><div class="book-cover" style="background:' + esc(color) + '">' + cover + '</div><div class="book-meta"><strong>' + esc(book.title) + '</strong><span>' + esc(book.author || "作者未注明") + '</span></div></button>';
+    const totalSeconds = state.readingTimeCache.filter(item => item.bookId === book.id).reduce((sum, item) => sum + (Number(item.seconds) || 0), 0);
+    return '<button class="book-card" data-book-id="' + esc(book.id) + '" type="button"><div class="book-cover" style="background:' + esc(color) + '">' + cover + '</div><div class="book-meta"><strong>' + esc(book.title) + '</strong><span>' + esc(book.author || "作者未注明") + '</span><span class="book-reading-time">阅读 ' + formatDuration(totalSeconds) + '</span></div></button>';
   }).join("");
   $("#book-grid").querySelectorAll("[data-book-id]").forEach(button => button.addEventListener("click", () => openBook(button.dataset.bookId)));
 }
@@ -227,6 +240,7 @@ function renderReader() {
   const translation = translations.map(p => paragraphHTML(p, "translation")).join("");
   $("#reader-content").innerHTML = '<div class="reader-column original"><div class="column-scroll" data-scroll-language="original"><div class="column-label">ESPAÑOL · ORIGINAL</div>' + original + '</div></div><div class="reader-column translation"><div class="column-scroll" data-scroll-language="translation"><div class="column-label">中文 · 译文</div>' + translation + '</div></div>';
   bindColumnScroll();
+  updateReadingTimeDisplay();
   bindParagraphHover();
   if (hadReaderPanes) {
     const originalPane = $('[data-scroll-language="original"]');
@@ -519,6 +533,83 @@ async function restoreScroll() {
   if (original) original.scrollTop = sameChapter ? (progress.originalScrollTop || 0) : 0;
   if (translation) translation.scrollTop = sameChapter ? (progress.translationScrollTop || 0) : 0;
 }
+let readingClock = null;
+let readingClockTimer = null;
+function readerIsActive() {
+  return Boolean(state.book && state.chapter && !$("#reader-view").hidden && document.visibilityState === "visible" && document.hasFocus());
+}
+function bindReadingTimeTracking() {
+  document.addEventListener("visibilitychange", syncReadingClock);
+  window.addEventListener("focus", syncReadingClock);
+  window.addEventListener("blur", pauseReadingClock);
+  window.addEventListener("pagehide", pauseReadingClock);
+}
+function syncReadingClock() {
+  if (!readerIsActive()) { pauseReadingClock(); return; }
+  if (!readingClock || readingClock.bookId !== state.book.id) {
+    pauseReadingClock();
+    readingClock = { bookId: state.book.id, bookTitle: state.book.title, running: false, lastTick: 0, pendingMs: 0 };
+  }
+  if (!readingClock.running) {
+    readingClock.running = true;
+    readingClock.lastTick = performance.now();
+  }
+  if (!readingClockTimer) readingClockTimer = window.setInterval(tickReadingClock, 1000);
+  updateReadingTimeDisplay();
+}
+function tickReadingClock() {
+  if (!readingClock) return;
+  if (!readerIsActive()) { pauseReadingClock(); return; }
+  const now = performance.now();
+  if (readingClock.running) readingClock.pendingMs += Math.max(0, now - readingClock.lastTick);
+  readingClock.lastTick = now;
+  if (readingClock.pendingMs >= 10000) void flushReadingTime();
+  updateReadingTimeDisplay();
+}
+function pauseReadingClock() {
+  if (readingClock?.running) {
+    readingClock.pendingMs += Math.max(0, performance.now() - readingClock.lastTick);
+    readingClock.running = false;
+  }
+  if (readingClockTimer) { clearInterval(readingClockTimer); readingClockTimer = null; }
+  void flushReadingTime();
+}
+async function flushReadingTime() {
+  const session = readingClock;
+  if (!session) return;
+  const seconds = Math.floor(session.pendingMs / 1000);
+  if (seconds < 1) return;
+  session.pendingMs -= seconds * 1000;
+  const date = localDateKey();
+  const key = session.bookId + "::" + date;
+  try {
+    const existing = await get("readingTime", key);
+    const record = { ...(existing || {}), key, bookId: session.bookId, bookTitle: session.bookTitle, date, seconds: (Number(existing?.seconds) || 0) + seconds, updatedAt: new Date().toISOString() };
+    await put("readingTime", record);
+    const index = state.readingTimeCache.findIndex(item => item.key === key);
+    if (index >= 0) state.readingTimeCache[index] = record;
+    else state.readingTimeCache.push(record);
+    updateReadingTimeDisplay();
+    if (!$("#library-view").hidden) renderLibrary();
+  } catch (error) {
+    session.pendingMs += seconds * 1000;
+    console.error("阅读时长保存失败", error);
+  }
+}
+function updateReadingTimeDisplay() {
+  if (!state.book) return;
+  const records = state.readingTimeCache.filter(item => item.bookId === state.book.id);
+  let total = records.reduce((sum, item) => sum + (Number(item.seconds) || 0), 0);
+  let today = records.filter(item => item.date === localDateKey()).reduce((sum, item) => sum + (Number(item.seconds) || 0), 0);
+  if (readingClock?.bookId === state.book.id) {
+    const liveSeconds = Math.floor((readingClock.pendingMs + (readingClock.running ? performance.now() - readingClock.lastTick : 0)) / 1000);
+    total += liveSeconds;
+    today += liveSeconds;
+  }
+  const target = $("#reading-time");
+  if (target) target.textContent = "本书累计 " + formatDuration(total) + " · 今日 " + formatDuration(today);
+}
+
 async function updateVocabularyCount() {
   const count = (await getAll("vocabulary")).length;
   $("#vocab-count").textContent = count;
