@@ -23,6 +23,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Validate source files
+        run: |
+          node --input-type=module --check < js/app.js
+          node --input-type=module --check < js/storage.js
+          python -m json.tool data/library.json > /dev/null
       - name: Configure Pages
         uses: actions/configure-pages@v5
         with:
