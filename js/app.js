@@ -21,7 +21,7 @@ async function init() {
     updateVocabularyCount();
   } catch (error) {
     $("#library-empty").hidden = false;
-    $("#library-empty p").textContent = "无法读取 data/library.json：" + error.message;
+    $("#library-empty h2").textContent = "书架加载失败";
   }
 }
 function bindNavigation() {
@@ -87,7 +87,7 @@ async function openChapter(chapterId) {
   } catch (error) {
     state.chapterData = { sections: [] };
     $("#reader-empty").hidden = false;
-    $("#reader-empty p").textContent = "无法读取章节数据：" + error.message;
+    $("#reader-empty h2").textContent = "章节加载失败";
   }
   [state.highlightCache, state.annotationCache, state.vocabularyCache] = await Promise.all([getAll("highlights"), getAll("annotations"), getAll("vocabulary")]);
   state.annotationCache = state.annotationCache.filter(n => n.bookId === state.book.id && n.chapterId === state.chapter.id);
