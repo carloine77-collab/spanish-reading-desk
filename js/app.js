@@ -1,0 +1,368 @@
+import { getAll, get, put, remove, exportPersonalData, importPersonalData } from "./storage.js";
+
+const $ = selector => document.querySelector(selector);
+const state = { manifest: null, book: null, chapter: null, chapterData: null, mode: "parallel", selection: null, editingAnnotationId: null, activeHighlightId: null, fontSize: 17, lineHeight: 1.9, readingWidth: 1080 };
+const COLOR_CLASSES = { yellow: "mark-yellow", blue: "mark-blue", green: "mark-green", pink: "mark-pink" };
+const uid = prefix => prefix + "-" + crypto.randomUUID();
+const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const chapterKey = (bookId, chapterId) => bookId + "::" + chapterId;
+
+async function init() {
+  bindNavigation();
+  bindReaderControls();
+  bindSelectionTools();
+  bindVocabulary();
+  bindExports();
+  try {
+    const response = await fetch("./data/library.json");
+    if (!response.ok) throw new Error("无法读取书架数据");
+    state.manifest = await response.json();
+    renderLibrary();
+    updateVocabularyCount();
+  } catch (error) {
+    $("#library-empty").hidden = false;
+    $("#library-empty p").textContent = "无法读取 data/library.json：" + error.message;
+  }
+}
+function bindNavigation() {
+  $("#brand-home").addEventListener("click", event => { event.preventDefault(); showView("library"); });
+  $("#nav-library").addEventListener("click", () => showView("library"));
+  $("#nav-vocabulary").addEventListener("click", () => { showView("vocabulary"); renderVocabulary(); });
+  $("#nav-export").addEventListener("click", () => showView("export"));
+  $("#back-to-library").addEventListener("click", () => showView("library"));
+}
+function showView(name) {
+  for (const id of ["library","reader","vocabulary","export"]) $("#" + id + "-view").hidden = id !== name;
+  for (const id of ["library","vocabulary","export"]) $("#nav-" + id)?.classList.toggle("active", id === name);
+  hideFloating();
+  window.scrollTo({ top: 0, behavior: "instant" });
+}
+function renderLibrary() {
+  const books = state.manifest?.books || [];
+  $("#book-count").textContent = String(books.length).padStart(2,"0") + " ITEMS";
+  $("#library-empty").hidden = books.length > 0;
+  $("#book-grid").innerHTML = books.map((book, index) => {
+    const color = book.coverColor || ["#e7e5d9","#e5e9e2","#e9e1dc","#e3e6e9"][index % 4];
+    const cover = book.cover ? '<img src="' + esc(book.cover) + '" alt="" loading="lazy">' : '<div class="cover-inner"><span class="cover-number">' + String(index + 1).padStart(2,"0") + '</span><span class="cover-title">' + esc(book.title) + '</span><span class="cover-author">' + esc(book.author || "") + '</span></div>';
+    return '<button class="book-card" data-book-id="' + esc(book.id) + '" type="button"><div class="book-cover" style="background:' + esc(color) + '">' + cover + '</div><div class="book-meta"><strong>' + esc(book.title) + '</strong><span>' + esc(book.author || "作者未注明") + '</span></div></button>';
+  }).join("");
+  $("#book-grid").querySelectorAll("[data-book-id]").forEach(button => button.addEventListener("click", () => openBook(button.dataset.bookId)));
+}
+async function openBook(bookId) {
+  state.book = state.manifest.books.find(book => book.id === bookId);
+  if (!state.book) return;
+  $("#reader-title").textContent = state.book.title;
+  $("#reader-author").textContent = state.book.author || "";
+  $("#chapter-select").innerHTML = (state.book.chapters || []).map(chapter => '<option value="' + esc(chapter.id) + '">' + esc(chapter.title) + '</option>').join("");
+  if (!state.book.chapters?.length) {
+    state.chapter = null; state.chapterData = null; renderReader(); showView("reader"); return;
+  }
+  const saved = await get("progress", state.book.id);
+  const initial = state.book.chapters.some(ch => ch.id === saved?.chapterId) ? saved.chapterId : state.book.chapters[0].id;
+  $("#chapter-select").value = initial;
+  await openChapter(initial);
+  showView("reader");
+}
+async function openChapter(chapterId) {
+  const chapterMeta = state.book.chapters.find(ch => ch.id === chapterId);
+  if (!chapterMeta) return;
+  state.chapter = chapterMeta;
+  $("#reader-chapter-label").textContent = chapterMeta.title;
+  try {
+    const response = await fetch(chapterMeta.path);
+    if (!response.ok) throw new Error("章节文件不存在");
+    state.chapterData = await response.json();
+  } catch (error) {
+    state.chapterData = { sections: [] };
+    $("#reader-empty").hidden = false;
+    $("#reader-empty p").textContent = "无法读取章节文件：" + chapterMeta.path + "（" + error.message + "）";
+  }
+  renderReader();
+  saveProgress();
+}
+function flattenParagraphs() {
+  const sections = state.chapterData?.sections || [];
+  return sections.flatMap(section => (section.paragraphs || []).map(p => ({ ...p, sectionTitle: section.title || "" })));
+}
+function renderReader() {
+  const paragraphs = flattenParagraphs();
+  $("#reader-empty").hidden = paragraphs.length > 0;
+  $("#reader-content").dataset.mode = state.mode;
+  $("#reader-content").style.maxWidth = state.readingWidth + "px";
+  $("#reader-content").style.setProperty("--reader-font", state.fontSize + "px");
+  $("#reader-content").style.setProperty("--reader-leading", state.lineHeight);
+  document.querySelectorAll(".mode-switch button").forEach(button => button.classList.toggle("selected", button.dataset.mode === state.mode));
+  const original = paragraphs.map(p => paragraphHTML(p, "original")).join("");
+  const translation = paragraphs.map(p => paragraphHTML(p, "translation")).join("");
+  $("#reader-content").innerHTML = '<div class="reader-column original"><div class="column-label">ESPAÑOL · ORIGINAL</div>' + original + '</div><div class="reader-column translation"><div class="column-label">中文 · 译文</div>' + translation + '</div>';
+  bindParagraphHover();
+  restoreScroll();
+}
+function paragraphHTML(paragraph, language) {
+  const text = language === "original" ? paragraph.original || "" : paragraph.translation || "";
+  const anchors = paragraph.alignmentIds || [];
+  const safeId = esc(paragraph.id);
+  return '<p class="reader-paragraph ' + language + '" data-paragraph-id="' + safeId + '" data-language="' + language + '" data-align="' + esc(anchors.join("|")) + '">' + renderAnnotatedText(text, paragraph.id, language) + '</p>';
+}
+async function getParagraphHighlights(paragraphId) {
+  return (await getAll("highlights")).filter(item => item.bookId === state.book.id && item.chapterId === state.chapter.id && (item.anchors || []).some(anchor => anchor.paragraphId === paragraphId));
+}
+function renderAnnotatedText(text, paragraphId, language) {
+  if (language !== "original") return esc(text);
+  // Highlight rendering is synchronous from the current in-memory snapshot populated before each render.
+  const ranges = (state.highlightCache || []).filter(item => item.bookId === state.book.id && item.chapterId === state.chapter.id)
+    .flatMap(item => (item.anchors || []).filter(a => a.paragraphId === paragraphId).map(a => ({ start: a.start, end: a.end, color: item.color, id: item.id })))
+    .sort((a,b) => a.start - b.start);
+  let html = "", cursor = 0;
+  for (const range of ranges) {
+    if (range.start < cursor || range.end > text.length || range.start >= range.end) continue;
+    html += renderWords(text.slice(cursor, range.start));
+    html += '<mark class="' + (COLOR_CLASSES[range.color] || COLOR_CLASSES.yellow) + '" data-highlight-id="' + esc(range.id) + '">' + renderWords(text.slice(range.start, range.end)) + '</mark>';
+    cursor = range.end;
+  }
+  html += renderWords(text.slice(cursor));
+  return html;
+}
+function renderWords(text) {
+  return text.split(/([\p{L}\p{M}]+(?:['’\-][\p{L}\p{M}]+)*)/u).map(part => /^[\p{L}\p{M}]+(?:['’\-][\p{L}\p{M}]+)*$/u.test(part)
+    ? '<span class="word" data-word="' + esc(part) + '">' + esc(part) + '</span>' : esc(part)).join("");
+}
+function bindParagraphHover() {
+  document.querySelectorAll(".reader-paragraph").forEach(paragraph => {
+    paragraph.addEventListener("mouseenter", () => {
+      const ids = (paragraph.dataset.align || "").split("|").filter(Boolean);
+      document.querySelectorAll(".reader-paragraph").forEach(other => {
+        const otherIds = (other.dataset.align || "").split("|").filter(Boolean);
+        if (ids.some(id => otherIds.includes(id))) other.classList.add("linked-hover");
+      });
+    });
+    paragraph.addEventListener("mouseleave", () => document.querySelectorAll(".reader-paragraph.linked-hover").forEach(el => el.classList.remove("linked-hover")));
+  });
+  document.querySelectorAll(".word").forEach(word => word.addEventListener("click", event => {
+    event.stopPropagation(); openWordPopover(word.dataset.word, event.clientX, event.clientY);
+  }));
+  document.querySelectorAll("[data-highlight-id]").forEach(mark => mark.addEventListener("click", event => {
+    event.stopPropagation(); state.activeHighlightId = mark.dataset.highlightId; openHighlightPopover(event.clientX, event.clientY);
+  }));
+}
+function bindReaderControls() {
+  $("#chapter-select").addEventListener("change", event => openChapter(event.target.value));
+  document.querySelectorAll(".mode-switch button").forEach(button => button.addEventListener("click", () => { state.mode = button.dataset.mode; renderReader(); }));
+  $("#font-size").addEventListener("input", event => { state.fontSize = Number(event.target.value); renderReader(); });
+  $("#line-height").addEventListener("input", event => { state.lineHeight = Number(event.target.value) / 10; renderReader(); });
+  $("#reading-width").addEventListener("input", event => { state.readingWidth = Number(event.target.value); renderReader(); });
+  $("#reader-content").addEventListener("mouseup", handleTextSelection);
+  $("#reader-content").addEventListener("keyup", handleTextSelection);
+  $("#open-book-notes").addEventListener("click", openChapterNotes);
+  $("#save-chapter-note").addEventListener("click", saveChapterNotes);
+}
+function handleTextSelection(event) {
+  if (event.target.closest(".word-popover,.selection-toolbar,.highlight-popover")) return;
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || !selection.toString().trim()) { $("#selection-toolbar").hidden = true; return; }
+  const range = selection.getRangeAt(0);
+  const paragraphs = [...document.querySelectorAll("#reader-content .reader-paragraph.original")];
+  const selectedParagraphs = paragraphs.filter(p => range.intersectsNode(p));
+  if (!selectedParagraphs.length) return;
+  const anchors = [];
+  for (const p of selectedParagraphs) {
+    const text = p.textContent || "";
+    const local = document.createRange();
+    local.selectNodeContents(p);
+    if (range.compareBoundaryPoints(Range.START_TO_START, local) > 0) local.setStart(range.startContainer, range.startOffset);
+    if (range.compareBoundaryPoints(Range.END_TO_END, local) < 0) local.setEnd(range.endContainer, range.endOffset);
+    const before = document.createRange(); before.selectNodeContents(p); before.setEnd(local.startContainer, local.startOffset);
+    const chosen = local.toString();
+    const start = before.toString().length;
+    if (chosen.length) anchors.push({ paragraphId: p.dataset.paragraphId, start, end: start + chosen.length, text: chosen });
+  }
+  if (!anchors.length) return;
+  state.selection = { anchors, text: anchors.map(a => a.text).join("\n"), rect: range.getBoundingClientRect() };
+  $("#selected-text-preview").textContent = state.selection.text;
+  const toolbar = $("#selection-toolbar"); toolbar.hidden = false;
+  positionFloating(toolbar, event.clientX || state.selection.rect.left, event.clientY || state.selection.rect.top);
+  $("#word-popover").hidden = true; $("#highlight-popover").hidden = true;
+}
+function positionFloating(element, x, y) {
+  element.style.left = Math.max(8, Math.min(window.innerWidth - element.offsetWidth - 8, x)) + "px";
+  element.style.top = Math.max(8, Math.min(window.innerHeight - element.offsetHeight - 8, y + 12)) + "px";
+}
+function openWordPopover(word, x, y) {
+  state.currentWord = word.normalize("NFC");
+  $("#popover-word").textContent = state.currentWord;
+  $("#word-popover").hidden = false; $("#selection-toolbar").hidden = true; $("#highlight-popover").hidden = true;
+  positionFloating($("#word-popover"), x, y);
+}
+function openHighlightPopover(x,y) {
+  $("#highlight-popover").hidden = false; $("#selection-toolbar").hidden = true; $("#word-popover").hidden = true;
+  positionFloating($("#highlight-popover"), x, y);
+}
+function hideFloating() { ["word-popover","selection-toolbar","highlight-popover"].forEach(id => $("#"+id).hidden = true); }
+function bindSelectionTools() {
+  $("#close-word-popover").addEventListener("click", hideFloating);
+  $("#add-word").addEventListener("click", async () => {
+    const word = state.currentWord;
+    const key = word.toLocaleLowerCase("es").normalize("NFC");
+    await put("vocabulary", { key, word, createdAt: new Date().toISOString() });
+    hideFloating(); updateVocabularyCount();
+  });
+  $("#selection-toolbar").querySelectorAll("[data-selection-action]").forEach(button => button.addEventListener("click", async () => {
+    if (!state.selection) return;
+    if (button.dataset.selectionAction === "highlight") {
+      await createHighlight("yellow");
+      hideFloating(); window.getSelection()?.removeAllRanges();
+    } else openAnnotationDialog();
+  }));
+  document.querySelectorAll(".highlight-popover [data-color]").forEach(button => button.addEventListener("click", async () => {
+    const item = await get("highlights", state.activeHighlightId);
+    if (item) { item.color = button.dataset.color; await put("highlights", item); await refreshHighlights(); }
+    hideFloating();
+  }));
+  $("#remove-highlight").addEventListener("click", async () => {
+    if (state.activeHighlightId) await remove("highlights", state.activeHighlightId);
+    state.activeHighlightId = null; await refreshHighlights(); hideFloating();
+  });
+  $("#annotation-form").addEventListener("submit", async event => {
+    event.preventDefault(); await saveAnnotation();
+  });
+  $("#annotation-form").querySelector("#save-annotation").addEventListener("click", async event => {
+    event.preventDefault(); await saveAnnotation();
+  });
+}
+async function createHighlight(color) {
+  const record = { id: uid("highlight"), bookId: state.book.id, chapterId: state.chapter.id, anchors: state.selection.anchors, text: state.selection.text, color, createdAt: new Date().toISOString() };
+  await put("highlights", record); await refreshHighlights();
+}
+function openAnnotationDialog() {
+  $("#annotation-dialog-title").textContent = "添加批注";
+  $("#annotation-quote").textContent = state.selection?.text || "";
+  $("#annotation-text").value = "";
+  state.editingAnnotationId = null;
+  $("#annotation-dialog").showModal();
+}
+async function saveAnnotation() {
+  const text = $("#annotation-text").value.trim();
+  if (!text) return;
+  const old = state.editingAnnotationId ? await get("annotations", state.editingAnnotationId) : null;
+  const record = { ...(old || {}), id: old?.id || uid("annotation"), bookId: state.book.id, chapterId: state.chapter.id, anchors: state.selection?.anchors || old?.anchors || [], quote: state.selection?.text || old?.quote || "", text, updatedAt: new Date().toISOString(), createdAt: old?.createdAt || new Date().toISOString() };
+  await put("annotations", record);
+  $("#annotation-dialog").close(); hideFloating(); window.getSelection()?.removeAllRanges();
+}
+async function openChapterNotes() {
+  const key = chapterKey(state.book.id, state.chapter.id);
+  const note = await get("chapterNotes", key);
+  $("#chapter-note-text").value = note?.text || "";
+  $("#notes-dialog").showModal();
+}
+async function saveChapterNotes(event) {
+  event.preventDefault();
+  const key = chapterKey(state.book.id, state.chapter.id);
+  await put("chapterNotes", { key, bookId: state.book.id, chapterId: state.chapter.id, text: $("#chapter-note-text").value, updatedAt: new Date().toISOString() });
+  $("#notes-dialog").close();
+}
+async function refreshHighlights() {
+  state.highlightCache = await getAll("highlights");
+  if (state.chapterData) renderReader();
+}
+async function saveProgress() {
+  if (!state.book || !state.chapter) return;
+  await put("progress", { bookId: state.book.id, chapterId: state.chapter.id, scrollY: window.scrollY, updatedAt: new Date().toISOString() });
+  $("#reading-position").textContent = "阅读位置已保存";
+}
+let scrollSaveTimer;
+window.addEventListener("scroll", () => {
+  if (!state.book || !state.chapter || $("#reader-view").hidden) return;
+  clearTimeout(scrollSaveTimer);
+  scrollSaveTimer = setTimeout(async () => {
+    const progress = await get("progress", state.book.id) || { bookId: state.book.id };
+    progress.chapterId = state.chapter.id; progress.scrollY = window.scrollY; progress.updatedAt = new Date().toISOString();
+    await put("progress", progress);
+  }, 250);
+});
+async function restoreScroll() {
+  const progress = await get("progress", state.book.id);
+  if (progress?.chapterId === state.chapter.id && Number.isFinite(progress.scrollY)) window.scrollTo(0, progress.scrollY);
+  else window.scrollTo(0,0);
+}
+async function updateVocabularyCount() {
+  const count = (await getAll("vocabulary")).length;
+  $("#vocab-count").textContent = count;
+  $("#vocab-total").textContent = count + " WORDS";
+}
+async function renderVocabulary() {
+  const query = $("#vocab-search").value.trim().toLocaleLowerCase("es");
+  const words = (await getAll("vocabulary")).filter(item => item.word.toLocaleLowerCase("es").includes(query)).sort((a,b) => a.word.localeCompare(b.word,"es"));
+  $("#vocab-search-count").textContent = words.length + " WORDS";
+  $("#vocab-empty").hidden = words.length > 0;
+  $("#vocab-list").innerHTML = words.map(item => '<div class="vocab-item"><strong>' + esc(item.word) + '</strong><button type="button" data-delete-word="' + esc(item.key) + '" aria-label="删除 ' + esc(item.word) + '">×</button></div>').join("");
+  $("#vocab-list").querySelectorAll("[data-delete-word]").forEach(button => button.addEventListener("click", async () => { await remove("vocabulary", button.dataset.deleteWord); await renderVocabulary(); await updateVocabularyCount(); }));
+}
+function bindVocabulary() { $("#vocab-search").addEventListener("input", renderVocabulary); }
+function download(filename, content, type="text/plain;charset=utf-8") {
+  const blob = new Blob([content], {type}); const url = URL.createObjectURL(blob);
+  const a = document.createElement("a"); a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url);
+}
+function csvCell(value) { return '"' + String(value ?? "").replace(/"/g,'""') + '"'; }
+async function exportHighlights(format) {
+  const rows = await getAll("highlights");
+  const records = [];
+  for (const item of rows) {
+    const book = state.manifest.books.find(b => b.id === item.bookId);
+    const chapter = book?.chapters?.find(c => c.id === item.chapterId);
+    for (const anchor of item.anchors || []) records.push({ book:book?.title||item.bookId, chapter:chapter?.title||item.chapterId, text:anchor.text || item.text, color:item.color, paragraphId:anchor.paragraphId, start:anchor.start, end:anchor.end });
+  }
+  if (format === "csv") download("highlights.csv", ["book,chapter,text,color,paragraphId,start,end",...records.map(r=>[r.book,r.chapter,r.text,r.color,r.paragraphId,r.start,r.end].map(csvCell).join(","))].join("\n"),"text/csv;charset=utf-8");
+  else download("highlights.txt", records.map(r=>r.book+" / "+r.chapter+"\n"+r.text+" ["+r.color+"] ("+r.paragraphId+":"+r.start+"-"+r.end+")").join("\n\n"));
+}
+async function exportNotes(format) {
+  const notes = await getAll("annotations");
+  const bookNotes = await getAll("chapterNotes");
+  const body = notes.map(n => "## "+(n.quote || "独立批注")+"\n\n"+n.text+"\n\n— "+n.bookId+" / "+n.chapterId).join("\n\n");
+  const chapters = bookNotes.map(n => "## "+n.bookId+" / "+n.chapterId+"\n\n"+n.text).join("\n\n");
+  const content = [body,chapters].filter(Boolean).join("\n\n---\n\n");
+  download(format==="md"?"annotations.md":"annotations.txt",content);
+}
+async function exportArchive() {
+  const highlights = await getAll("highlights"), notes = await getAll("annotations"), chapterNotes = await getAll("chapterNotes");
+  let output = "# Spanish Reading Desk — Reading Archive\n\n";
+  for (const book of state.manifest.books) {
+    output += "# "+book.title+"\n\nAuthor: "+(book.author||"") +"\n\n";
+    for (const chapter of book.chapters || []) {
+      let data;
+      try { data = await (await fetch(chapter.path)).json(); } catch { continue; }
+      output += "## "+chapter.title+"\n\n";
+      for (const section of data.sections || []) {
+        if (section.title) output += "### "+section.title+"\n\n";
+        for (const p of section.paragraphs || []) {
+          output += p.original+"\n\n"+(p.translation||"")+"\n\n";
+          const ph = highlights.filter(h=>h.bookId===book.id&&h.chapterId===chapter.id&&(h.anchors||[]).some(a=>a.paragraphId===p.id));
+          for (const h of ph) output += "> [高亮 / "+h.color+"] "+h.text+"\n\n";
+          const pn = notes.filter(n=>n.bookId===book.id&&n.chapterId===chapter.id&&(n.anchors||[]).some(a=>a.paragraphId===p.id));
+          for (const n of pn) output += "> [批注] "+n.quote+"\n> "+n.text+"\n\n";
+        }
+      }
+      const independent = chapterNotes.find(n=>n.bookId===book.id&&n.chapterId===chapter.id);
+      if (independent?.text) output += "### 独立章节笔记\n\n"+independent.text+"\n\n";
+    }
+  }
+  download("reading-archive.md",output);
+}
+function bindExports() {
+  document.querySelectorAll("[data-export]").forEach(button => button.addEventListener("click", async () => {
+    const action = button.dataset.export;
+    if (action === "vocab-txt" || action === "vocab-csv") {
+      const words = (await getAll("vocabulary")).sort((a,b)=>a.word.localeCompare(b.word,"es")).map(x=>x.word);
+      download(action==="vocab-txt"?"vocabulary.txt":"vocabulary.csv",action==="vocab-txt"?words.join("\n"):["word",...words.map(csvCell)].join("\n"),action==="vocab-csv"?"text/csv;charset=utf-8":"text/plain;charset=utf-8");
+    } else if (action.startsWith("highlights-")) exportHighlights(action.endsWith("csv")?"csv":"txt");
+    else if (action.startsWith("notes-")) exportNotes(action.endsWith("md")?"md":"txt");
+    else if (action==="archive-md") exportArchive();
+  }));
+  $("#backup-export").addEventListener("click", async () => download("spanish-reading-desk-backup.json",JSON.stringify(await exportPersonalData(),null,2),"application/json"));
+  $("#backup-import").addEventListener("change", async event => {
+    const file = event.target.files?.[0]; if (!file) return;
+    try { await importPersonalData(JSON.parse(await file.text())); alert("备份已合并恢复。"); await updateVocabularyCount(); }
+    catch (error) { alert("恢复失败："+error.message); }
+    event.target.value = "";
+  });
+}
+init();
