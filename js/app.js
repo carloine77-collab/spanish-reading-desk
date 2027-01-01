@@ -1,7 +1,7 @@
 import { getAll, get, put, remove, exportPersonalData, importPersonalData } from "./storage.js";
 
 const $ = selector => document.querySelector(selector);
-const state = { manifest: null, book: null, chapter: null, chapterData: null, mode: "parallel", selection: null, editingAnnotationId: null, activeHighlightId: null, fontSize: 17, lineHeight: 1.9, readingWidth: 1080 };
+const state = { manifest: null, book: null, chapter: null, chapterData: null, mode: "parallel", selection: null, editingAnnotationId: null, activeHighlightId: null, annotationCache: [], vocabularyCache: [], fontSize: 17, lineHeight: 1.9, readingWidth: 1080 };
 const COLOR_CLASSES = { yellow: "mark-yellow", blue: "mark-blue", green: "mark-green", pink: "mark-pink" };
 const uid = prefix => prefix + "-" + crypto.randomUUID();
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
@@ -89,7 +89,8 @@ async function openChapter(chapterId) {
     $("#reader-empty").hidden = false;
     $("#reader-empty p").textContent = "无法读取章节数据：" + error.message;
   }
-  state.highlightCache = await getAll("highlights");
+  [state.highlightCache, state.annotationCache, state.vocabularyCache] = await Promise.all([getAll("highlights"), getAll("annotations"), getAll("vocabulary")]);
+  state.annotationCache = state.annotationCache.filter(n => n.bookId === state.book.id && n.chapterId === state.chapter.id);
   renderReader();
   await restoreScroll();
   await saveProgress();
@@ -114,7 +115,8 @@ function renderReader() {
   document.querySelectorAll(".mode-switch button").forEach(button => button.classList.toggle("selected", button.dataset.mode === state.mode));
   const original = originals.map(p => paragraphHTML(p, "original")).join("");
   const translation = translations.map(p => paragraphHTML(p, "translation")).join("");
-  $("#reader-content").innerHTML = '<div class="reader-column original"><div class="column-label">ESPAÑOL · ORIGINAL</div>' + original + '</div><div class="reader-column translation"><div class="column-label">中文 · 译文</div>' + translation + '</div>';
+  $("#reader-content").innerHTML = '<div class="reader-column original"><div class="column-scroll" data-scroll-language="original"><div class="column-label">ESPAÑOL · ORIGINAL</div>' + original + '</div></div><div class="reader-column translation"><div class="column-scroll" data-scroll-language="translation"><div class="column-label">中文 · 译文</div>' + translation + '</div></div>';
+  bindColumnScroll();
   bindParagraphHover();
 }
 function paragraphHTML(paragraph, language) {
@@ -122,7 +124,10 @@ function paragraphHTML(paragraph, language) {
   const anchors = paragraph.alignmentIds || [];
   const safeId = esc(paragraph.id);
   const markup = '<p class="reader-paragraph ' + language + '" data-paragraph-id="' + safeId + '" data-language="' + language + '" data-align="' + esc(anchors.join("|")) + '">' + renderAnnotatedText(text, paragraph.id, language) + '</p>';
-  return language === "original" ? '<div class="paragraph-wrap"><button class="paragraph-note-trigger" type="button" data-note-paragraph="' + safeId + '" aria-label="为本段添加笔记">＋ 笔记</button>' + markup + '</div>' : markup;
+  if (language !== "original") return markup;
+  const notes = (state.annotationCache || []).filter(note => (note.anchors || []).some(anchor => anchor.paragraphId === paragraph.id));
+  const noteButtons = notes.map(note => '<button class="paragraph-note-marker" type="button" data-open-note="' + esc(note.id) + '" title="打开已有批注" aria-label="打开已有批注">▤</button>').join("");
+  return '<div class="paragraph-wrap">' + noteButtons + '<button class="paragraph-note-trigger" type="button" data-note-paragraph="' + safeId + '" aria-label="为本段添加笔记">＋ 笔记</button>' + markup + '</div>';
 }
 async function getParagraphHighlights(paragraphId) {
   return (await getAll("highlights")).filter(item => item.bookId === state.book.id && item.chapterId === state.chapter.id && (item.anchors || []).some(anchor => anchor.paragraphId === paragraphId));
@@ -144,8 +149,13 @@ function renderAnnotatedText(text, paragraphId, language) {
   return html;
 }
 function renderWords(text) {
-  return text.split(/([\p{L}\p{M}]+(?:['’\-][\p{L}\p{M}]+)*)/u).map(part => /^[\p{L}\p{M}]+(?:['’\-][\p{L}\p{M}]+)*$/u.test(part)
-    ? '<span class="word" data-word="' + esc(part) + '">' + esc(part) + '</span>' : esc(part)).join("");
+  const saved = new Set((state.vocabularyCache || []).map(item => String(item.key || item.word).toLocaleLowerCase("es").normalize("NFC")));
+  return text.split(/([\p{L}\p{M}]+(?:['’\-][\p{L}\p{M}]+)*)/u).map(part => {
+    if (!/^[\p{L}\p{M}]+(?:['’\-][\p{L}\p{M}]+)*$/u.test(part)) return esc(part);
+    const key = part.toLocaleLowerCase("es").normalize("NFC");
+    const marked = saved.has(key);
+    return '<span class="word' + (marked ? ' word-saved' : '') + '" data-word="' + esc(part) + '" title="' + (marked ? '已在生词本' : '') + '">' + esc(part) + '</span>';
+  }).join("");
 }
 function bindParagraphHover() {
   document.querySelectorAll(".reader-paragraph").forEach(paragraph => {
@@ -170,6 +180,17 @@ function bindParagraphHover() {
     const text = paragraph.textContent || "";
     state.selection = { anchors: [{ paragraphId: button.dataset.noteParagraph, start: 0, end: text.length, text }], text };
     openAnnotationDialog();
+  }));
+  document.querySelectorAll("[data-open-note]").forEach(button => button.addEventListener("click", async event => {
+    event.stopPropagation();
+    const note = await get("annotations", button.dataset.openNote);
+    if (!note) return;
+    state.editingAnnotationId = note.id;
+    state.selection = { anchors: note.anchors || [], text: note.quote || "" };
+    $("#annotation-dialog-title").textContent = "编辑批注";
+    $("#annotation-quote").textContent = note.quote || "";
+    $("#annotation-text").value = note.text || "";
+    $("#annotation-dialog").showModal();
   }));
   document.querySelectorAll("[data-highlight-id]").forEach(mark => mark.addEventListener("click", event => {
     event.stopPropagation(); state.activeHighlightId = mark.dataset.highlightId; openHighlightPopover(event.clientX, event.clientY);
@@ -239,6 +260,8 @@ function bindSelectionTools() {
     const word = state.currentWord;
     const key = word.toLocaleLowerCase("es").normalize("NFC");
     await put("vocabulary", { key, word, createdAt: new Date().toISOString() });
+    state.vocabularyCache = await getAll("vocabulary");
+    if (state.chapterData) renderReader();
     hideFloating(); updateVocabularyCount();
   });
   $("#selection-toolbar").querySelectorAll("[data-selection-action]").forEach(button => button.addEventListener("click", async () => {
@@ -304,6 +327,8 @@ async function refreshHighlights() {
 async function renderAnnotations() {
   if (!state.book || !state.chapter) return;
   const notes = (await getAll("annotations")).filter(n => n.bookId === state.book.id && n.chapterId === state.chapter.id).sort((a,b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
+  state.annotationCache = notes;
+  if (state.chapterData) renderReader();
   $("#annotation-list").hidden = notes.length === 0;
   $("#annotation-count").textContent = notes.length + " NOTES";
   $("#annotation-items").innerHTML = notes.map(note => '<article class="annotation-item"><blockquote>' + esc(note.quote || "独立批注") + '</blockquote><p>' + esc(note.text) + '</p><div class="annotation-actions"><button type="button" data-edit-note="' + esc(note.id) + '">编辑</button><button type="button" data-delete-note="' + esc(note.id) + '">删除</button></div></article>').join("");
@@ -324,23 +349,29 @@ async function renderAnnotations() {
 }
 async function saveProgress() {
   if (!state.book || !state.chapter) return;
-  await put("progress", { bookId: state.book.id, chapterId: state.chapter.id, scrollY: window.scrollY, updatedAt: new Date().toISOString() });
+  const progress = await get("progress", state.book.id) || { bookId: state.book.id };
+  progress.chapterId = state.chapter.id;
+  progress.originalScrollTop = $('[data-scroll-language="original"]')?.scrollTop || 0;
+  progress.translationScrollTop = $('[data-scroll-language="translation"]')?.scrollTop || 0;
+  progress.updatedAt = new Date().toISOString();
+  await put("progress", progress);
   $("#reading-position").textContent = "阅读位置已保存";
 }
 let scrollSaveTimer;
-window.addEventListener("scroll", () => {
-  if (!state.book || !state.chapter || $("#reader-view").hidden) return;
-  clearTimeout(scrollSaveTimer);
-  scrollSaveTimer = setTimeout(async () => {
-    const progress = await get("progress", state.book.id) || { bookId: state.book.id };
-    progress.chapterId = state.chapter.id; progress.scrollY = window.scrollY; progress.updatedAt = new Date().toISOString();
-    await put("progress", progress);
-  }, 250);
-});
+function bindColumnScroll() {
+  document.querySelectorAll(".column-scroll").forEach(pane => pane.addEventListener("scroll", () => {
+    if (!state.book || !state.chapter || $("#reader-view").hidden) return;
+    clearTimeout(scrollSaveTimer);
+    scrollSaveTimer = setTimeout(saveProgress, 250);
+  }, { passive: true }));
+}
 async function restoreScroll() {
   const progress = await get("progress", state.book.id);
-  if (progress?.chapterId === state.chapter.id && Number.isFinite(progress.scrollY)) window.scrollTo(0, progress.scrollY);
-  else window.scrollTo(0,0);
+  const sameChapter = progress?.chapterId === state.chapter.id;
+  const original = $('[data-scroll-language="original"]');
+  const translation = $('[data-scroll-language="translation"]');
+  if (original) original.scrollTop = sameChapter ? (progress.originalScrollTop || 0) : 0;
+  if (translation) translation.scrollTop = sameChapter ? (progress.translationScrollTop || 0) : 0;
 }
 async function updateVocabularyCount() {
   const count = (await getAll("vocabulary")).length;
@@ -349,11 +380,13 @@ async function updateVocabularyCount() {
 }
 async function renderVocabulary() {
   const query = $("#vocab-search").value.trim().toLocaleLowerCase("es");
-  const words = (await getAll("vocabulary")).filter(item => item.word.toLocaleLowerCase("es").includes(query)).sort((a,b) => a.word.localeCompare(b.word,"es"));
+  const allWords = await getAll("vocabulary");
+  state.vocabularyCache = allWords;
+  const words = allWords.filter(item => item.word.toLocaleLowerCase("es").includes(query)).sort((a,b) => a.word.localeCompare(b.word,"es"));
   $("#vocab-search-count").textContent = words.length + " WORDS";
   $("#vocab-empty").hidden = words.length > 0;
   $("#vocab-list").innerHTML = words.map(item => '<div class="vocab-item"><strong>' + esc(item.word) + '</strong><button type="button" data-delete-word="' + esc(item.key) + '" aria-label="删除 ' + esc(item.word) + '">×</button></div>').join("");
-  $("#vocab-list").querySelectorAll("[data-delete-word]").forEach(button => button.addEventListener("click", async () => { await remove("vocabulary", button.dataset.deleteWord); await renderVocabulary(); await updateVocabularyCount(); }));
+  $("#vocab-list").querySelectorAll("[data-delete-word]").forEach(button => button.addEventListener("click", async () => { await remove("vocabulary", button.dataset.deleteWord); state.vocabularyCache = await getAll("vocabulary"); await renderVocabulary(); if (state.chapterData) renderReader(); await updateVocabularyCount(); }));
 }
 function bindVocabulary() { $("#vocab-search").addEventListener("input", renderVocabulary); }
 function download(filename, content, type="text/plain;charset=utf-8") {
