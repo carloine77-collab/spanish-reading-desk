@@ -104,6 +104,100 @@ function flattenParagraphs(language) {
     return (section.paragraphs || []).map(p => ({ id: p.id, alignmentIds: p.alignmentIds || [], text: language === "original" ? p.original || "" : p.translation || "", sectionTitle: section.title || "" }));
   }).filter(p => p && p.id);
 }
+function splitSentences(text, language) {
+  if (!text) return [];
+  if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
+    const segmenter = new Intl.Segmenter(language === "original" ? "es" : "zh", { granularity: "sentence" });
+    return [...segmenter.segment(text)].map(part => ({ start: part.index, end: part.index + part.segment.length }))
+      .filter(part => part.end > part.start);
+  }
+  const boundary = language === "original"
+    ? /[.!?…]+(?:["'”»）)]*)?(?:\\s+|$)/gu
+    : /[。！？!?]+(?:["'”」』）】]*)?/gu;
+  const parts = [];
+  let start = 0, match;
+  while ((match = boundary.exec(text)) !== null) {
+    const end = match.index + match[0].length;
+    if (end > start) parts.push({ start, end });
+    start = end;
+  }
+  if (start < text.length) parts.push({ start, end: text.length });
+  return parts.length ? parts : [{ start: 0, end: text.length }];
+}
+function alignSentenceGroups(originals, translations) {
+  const n = originals.length, m = translations.length;
+  if (!n || !m) return [];
+  const totalOriginal = originals.reduce((sum, item) => sum + Math.max(1, item.end - item.start), 0);
+  const totalTranslation = translations.reduce((sum, item) => sum + Math.max(1, item.end - item.start), 0);
+  const dp = Array.from({ length: n + 1 }, () => Array(m + 1).fill(Infinity));
+  const back = Array.from({ length: n + 1 }, () => Array(m + 1).fill(null));
+  dp[0][0] = 0;
+  for (let i = 0; i <= n; i++) {
+    for (let j = 0; j <= m; j++) {
+      if (!Number.isFinite(dp[i][j])) continue;
+      for (let takeOriginal = 1; takeOriginal <= 3 && i + takeOriginal <= n; takeOriginal++) {
+        for (let takeTranslation = 1; takeTranslation <= 3 && j + takeTranslation <= m; takeTranslation++) {
+          const originalLength = originals.slice(i, i + takeOriginal).reduce((sum, item) => sum + item.end - item.start, 0);
+          const translationLength = translations.slice(j, j + takeTranslation).reduce((sum, item) => sum + item.end - item.start, 0);
+          const originalShare = originalLength / totalOriginal;
+          const translationShare = translationLength / totalTranslation;
+          const lengthCost = Math.abs(Math.log((originalShare + 0.0001) / (translationShare + 0.0001)));
+          const groupingCost = 0.14 * (takeOriginal + takeTranslation - 2) + 0.035 * Math.abs(takeOriginal - takeTranslation);
+          const next = dp[i][j] + lengthCost + groupingCost;
+          if (next < dp[i + takeOriginal][j + takeTranslation]) {
+            dp[i + takeOriginal][j + takeTranslation] = next;
+            back[i + takeOriginal][j + takeTranslation] = { i, j, takeOriginal, takeTranslation };
+          }
+        }
+      }
+    }
+  }
+  const aligned = [];
+  let i = n, j = m;
+  while (i > 0 && j > 0) {
+    const step = back[i][j];
+    if (!step) break;
+    aligned.push({ original: originals.slice(step.i, i), translation: translations.slice(step.j, j) });
+    i = step.i;
+    j = step.j;
+  }
+  return aligned.reverse();
+}
+function buildSentenceAlignment(originals, translations) {
+  const groups = new Map();
+  for (const [language, paragraphs] of [["original", originals], ["translation", translations]]) {
+    for (const paragraph of paragraphs) {
+      for (const alignmentId of paragraph.alignmentIds || []) {
+        if (!groups.has(alignmentId)) groups.set(alignmentId, { original: [], translation: [] });
+        const sentences = splitSentences(paragraph.text || "", language).map(sentence => ({ ...sentence, paragraphId: paragraph.id }));
+        groups.get(alignmentId)[language].push(...sentences);
+      }
+    }
+  }
+  const result = new Map();
+  for (const [alignmentId, group] of groups) {
+    const pairs = alignSentenceGroups(group.original, group.translation);
+    pairs.forEach((pair, index) => {
+      const sentenceId = "sentence-" + alignmentId + "-" + index;
+      for (const [language, sentences] of [["original", pair.original], ["translation", pair.translation]]) {
+        for (const sentence of sentences) {
+          const key = language + "|" + sentence.paragraphId;
+          if (!result.has(key)) result.set(key, []);
+          result.get(key).push({ ...sentence, sentenceId });
+        }
+      }
+    });
+  }
+  return result;
+}
+function renderSentenceMarkup(text, paragraphId, language) {
+  const sentences = state.sentenceAlignment?.get(language + "|" + paragraphId) || splitSentences(text, language).map(sentence => ({ ...sentence, sentenceId: "" }));
+  return sentences.map(sentence => {
+    const part = text.slice(sentence.start, sentence.end);
+    return '<span class="reader-sentence" data-language="' + language + '" data-sentence-id="' + esc(sentence.sentenceId) + '">' +
+      renderAnnotatedText(part, paragraphId, language, sentence.start) + '</span>';
+  }).join("");
+}
 function renderReader() {
   // Keep each language pane at its current reading position when interactions
   // (vocabulary, annotations, highlights) cause the reader DOM to be rebuilt.
@@ -114,6 +208,7 @@ function renderReader() {
   const hadReaderPanes = Boolean(document.querySelector('[data-scroll-language="original"]') || document.querySelector('[data-scroll-language="translation"]'));
   const originals = flattenParagraphs("original");
   const translations = flattenParagraphs("translation");
+  state.sentenceAlignment = buildSentenceAlignment(originals, translations);
   $("#reader-empty").hidden = originals.length > 0 || translations.length > 0;
   $("#reader-content").dataset.mode = state.mode;
   $("#reader-content").style.maxWidth = state.readingWidth + "px";
@@ -136,7 +231,7 @@ function paragraphHTML(paragraph, language) {
   const text = paragraph.text || "";
   const anchors = paragraph.alignmentIds || [];
   const safeId = esc(paragraph.id);
-  const markup = '<p class="reader-paragraph ' + language + '" data-paragraph-id="' + safeId + '" data-language="' + language + '" data-align="' + esc(anchors.join("|")) + '">' + renderAnnotatedText(text, paragraph.id, language) + '</p>';
+  const markup = '<p class="reader-paragraph ' + language + '" data-paragraph-id="' + safeId + '" data-language="' + language + '" data-align="' + esc(anchors.join("|")) + '">' + renderSentenceMarkup(text, paragraph.id, language) + '</p>';
   if (language !== "original") return markup;
   const notes = (state.annotationCache || []).filter(note => (note.anchors || []).some(anchor => anchor.paragraphId === paragraph.id));
   const noteButtons = notes.map(note => '<button class="paragraph-note-marker" type="button" data-open-note="' + esc(note.id) + '" title="打开已有批注" aria-label="打开已有批注">▤</button>').join("");
@@ -145,11 +240,12 @@ function paragraphHTML(paragraph, language) {
 async function getParagraphHighlights(paragraphId) {
   return (await getAll("highlights")).filter(item => item.bookId === state.book.id && item.chapterId === state.chapter.id && (item.anchors || []).some(anchor => anchor.paragraphId === paragraphId));
 }
-function renderAnnotatedText(text, paragraphId, language) {
+function renderAnnotatedText(text, paragraphId, language, textOffset = 0) {
   if (language !== "original") return esc(text);
-  // Highlight rendering is synchronous from the current in-memory snapshot populated before each render.
+  const textEnd = textOffset + text.length;
   const ranges = (state.highlightCache || []).filter(item => item.bookId === state.book.id && item.chapterId === state.chapter.id)
-    .flatMap(item => (item.anchors || []).filter(a => a.paragraphId === paragraphId).map(a => ({ start: a.start, end: a.end, color: item.color, id: item.id })))
+    .flatMap(item => (item.anchors || []).filter(a => a.paragraphId === paragraphId && a.start < textEnd && a.end > textOffset)
+      .map(a => ({ start: Math.max(0, a.start - textOffset), end: Math.min(text.length, a.end - textOffset), color: item.color, id: item.id })))
     .sort((a,b) => a.start - b.start);
   let html = "", cursor = 0;
   for (const range of ranges) {
@@ -170,16 +266,35 @@ function renderWords(text) {
     return '<span class="word' + (marked ? ' word-saved' : '') + '" data-word="' + esc(part) + '" title="' + (marked ? '已在生词本' : '') + '">' + esc(part) + '</span>';
   }).join("");
 }
+function scrollSentenceIntoView(target, pane) {
+  if (!target || !pane) return;
+  const targetRect = target.getBoundingClientRect();
+  const paneRect = pane.getBoundingClientRect();
+  const inset = 14;
+  if (targetRect.top >= paneRect.top + inset && targetRect.bottom <= paneRect.bottom - inset) return;
+  const delta = targetRect.top - paneRect.top - (pane.clientHeight - targetRect.height) / 2;
+  pane.scrollTo({ top: Math.max(0, pane.scrollTop + delta), behavior: "smooth" });
+}
 function bindParagraphHover() {
-  document.querySelectorAll(".reader-paragraph").forEach(paragraph => {
-    paragraph.addEventListener("mouseenter", () => {
-      const ids = (paragraph.dataset.align || "").split("|").filter(Boolean);
-      document.querySelectorAll(".reader-paragraph").forEach(other => {
-        const otherIds = (other.dataset.align || "").split("|").filter(Boolean);
-        if (ids.some(id => otherIds.includes(id))) other.classList.add("linked-hover");
-      });
+  document.querySelectorAll(".reader-sentence").forEach(sentence => {
+    sentence.addEventListener("mouseenter", () => {
+      const sentenceId = sentence.dataset.sentenceId;
+      document.querySelectorAll(".reader-sentence.linked-hover").forEach(el => el.classList.remove("linked-hover"));
+      if (!sentenceId) {
+        sentence.classList.add("linked-hover");
+        return;
+      }
+      const peers = [...document.querySelectorAll(".reader-sentence")].filter(el => el.dataset.sentenceId === sentenceId);
+      peers.forEach(el => el.classList.add("linked-hover"));
+      const sourceLanguage = sentence.dataset.language;
+      const targetLanguage = sourceLanguage === "original" ? "translation" : "original";
+      const target = peers.find(el => el.dataset.language === targetLanguage);
+      const targetPane = document.querySelector('[data-scroll-language="' + targetLanguage + '"]');
+      scrollSentenceIntoView(target, targetPane);
     });
-    paragraph.addEventListener("mouseleave", () => document.querySelectorAll(".reader-paragraph.linked-hover").forEach(el => el.classList.remove("linked-hover")));
+    sentence.addEventListener("mouseleave", () => {
+      document.querySelectorAll(".reader-sentence.linked-hover").forEach(el => el.classList.remove("linked-hover"));
+    });
   });
   document.querySelectorAll(".word").forEach(word => word.addEventListener("click", event => {
     event.stopPropagation();
