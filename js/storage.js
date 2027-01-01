@@ -1,5 +1,5 @@
 const DB_NAME = "spanish-reading-desk";
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORES = ["vocabulary", "highlights", "annotations", "chapterNotes", "progress", "readingTime"];
 
 function openDatabase() {
@@ -14,7 +14,12 @@ function openDatabase() {
       if (!db.objectStoreNames.contains("progress")) db.createObjectStore("progress", { keyPath: "bookId" });
       if (!db.objectStoreNames.contains("readingTime")) db.createObjectStore("readingTime", { keyPath: "key" });
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
+    request.onblocked = () => reject(new Error("本地阅读数据库正在被旧页面占用，请关闭其他阅读工作台标签页后重新加载。"));
     request.onerror = () => reject(request.error);
   });
 }
