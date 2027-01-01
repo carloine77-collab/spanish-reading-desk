@@ -464,21 +464,21 @@ async function exportArchive() {
           }));
         }
       } catch { continue; }
-      output += "## "+chapter.title+"\\n\\n";
+      output += "## "+chapter.title+"\n\n";
       for (const section of data.sections || []) {
-        if (section.title) output += "### "+section.title+"\\n\\n";
+        if (section.title) output += "### "+section.title+"\n\n";
         const originals = section.originalParagraphs || (section.paragraphs||[]).map(p=>({id:p.id,text:p.original||""}));
         const translations = section.translationParagraphs || (section.paragraphs||[]).map(p=>({id:p.id,text:p.translation||""}));
-        output += "#### Español\\n\\n";
+        output += "#### Español\n\n";
         for (const p of originals) {
-          output += (p?.text||"")+"\\n\\n";
+          output += (p?.text||"")+"\n\n";
           const ph = highlights.filter(h=>h.bookId===book.id&&h.chapterId===chapter.id&&(h.anchors||[]).some(a=>a.paragraphId===p.id));
-          for (const h of ph) output += "> [高亮 / "+h.color+"] "+h.text+"\\n\\n";
+          for (const h of ph) output += "> [高亮 / "+h.color+"] "+h.text+"\n\n";
           const pn = notes.filter(n=>n.bookId===book.id&&n.chapterId===chapter.id&&(n.anchors||[]).some(a=>a.paragraphId===p.id));
-          for (const n of pn) output += "> [批注] "+n.quote+"\\n> "+n.text+"\\n\\n";
+          for (const n of pn) output += "> [批注] "+n.quote+"\n> "+n.text+"\n\n";
         }
-        output += "#### 中文译文\\n\\n";
-        for (const p of translations) output += (p?.text||"")+"\\n\\n";
+        output += "#### 中文译文\n\n";
+        for (const p of translations) output += (p?.text||"")+"\n\n";
       }
       const independent = chapterNotes.find(n=>n.bookId===book.id&&n.chapterId===chapter.id);
       if (independent?.text) output += "### 独立章节笔记\n\n"+independent.text+"\n\n";
@@ -492,7 +492,7 @@ function bindExports() {
     if (action === "vocab-txt" || action === "vocab-csv") {
       const from = $("#export-vocab-from").value, to = $("#export-vocab-to").value;
       const words = (await getAll("vocabulary")).filter(item => dateMatches(item, from, to)).sort((a,b)=>dateKey(a.createdAt).localeCompare(dateKey(b.createdAt)) || a.word.localeCompare(b.word,"es"));
-      const content = action==="vocab-txt" ? words.map(item => dateKey(item.createdAt) + "\t" + item.word).join("\n") : ["date,word",...words.map(item=>[dateKey(item.createdAt),item.word].map(csvCell).join(","))].join("\\n");
+      const content = action==="vocab-txt" ? words.map(item => dateKey(item.createdAt) + "\t" + item.word).join("\n") : ["date,word",...words.map(item=>[dateKey(item.createdAt),item.word].map(csvCell).join(","))].join("\n");
       download(action==="vocab-txt"?"vocabulary.txt":"vocabulary.csv",content,action==="vocab-csv"?"text/csv;charset=utf-8":"text/plain;charset=utf-8");
     } else if (action.startsWith("highlights-")) exportHighlights(action.endsWith("csv")?"csv":"txt");
     else if (action.startsWith("notes-")) exportNotes(action.endsWith("md")?"md":"txt");
