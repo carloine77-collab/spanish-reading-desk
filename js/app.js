@@ -26,12 +26,20 @@ async function init() {
     const response = await fetch("./data/library.json");
     if (!response.ok) throw new Error("无法读取书架数据");
     state.manifest = await response.json();
-    state.readingTimeCache = await getAll("readingTime");
     renderLibrary();
     updateVocabularyCount();
+    try {
+      state.readingTimeCache = await getAll("readingTime");
+      renderLibrary();
+    } catch (readingTimeError) {
+      state.readingTimeCache = [];
+      console.error("阅读时长记录暂不可用，书架仍可正常加载。", readingTimeError);
+    }
   } catch (error) {
+    console.error("书架数据加载失败。", error);
     $("#library-empty").hidden = false;
     $("#library-empty h2").textContent = "书架加载失败";
+    $("#library-empty").dataset.error = error?.message || String(error);
   }
 }
 function bindNavigation() {
