@@ -374,17 +374,34 @@ async function exportArchive() {
     output += "# "+book.title+"\n\nAuthor: "+(book.author||"") +"\n\n";
     for (const chapter of book.chapters || []) {
       let data;
-      try { data = await (await fetch(chapter.path)).json(); } catch { continue; }
-      output += "## "+chapter.title+"\n\n";
-      for (const section of data.sections || []) {
-        if (section.title) output += "### "+section.title+"\n\n";
-        for (const p of section.paragraphs || []) {
-          output += p.original+"\n\n"+(p.translation||"")+"\n\n";
-          const ph = highlights.filter(h=>h.bookId===book.id&&h.chapterId===chapter.id&&(h.anchors||[]).some(a=>a.paragraphId===p.id));
-          for (const h of ph) output += "> [高亮 / "+h.color+"] "+h.text+"\n\n";
-          const pn = notes.filter(n=>n.bookId===book.id&&n.chapterId===chapter.id&&(n.anchors||[]).some(a=>a.paragraphId===p.id));
-          for (const n of pn) output += "> [批注] "+n.quote+"\n> "+n.text+"\n\n";
+      try {
+        data = await (await fetch(chapter.path)).json();
+        if (chapter.originalPath && chapter.translationPath) {
+          const [o, t] = await Promise.all([fetch(chapter.originalPath).then(r=>r.json()), fetch(chapter.translationPath).then(r=>r.json())]);
+          const om = new Map((o.paragraphs||[]).map(p=>[p.id,p]));
+          const tm = new Map((t.paragraphs||[]).map(p=>[p.id,p]));
+          data.sections = (data.sections||[]).map(section=>({
+            ...section,
+            originalParagraphs:(section.originalParagraphs||[]).map(id=>typeof id==="string"?om.get(id):{...om.get(id.id),...id}),
+            translationParagraphs:(section.translationParagraphs||[]).map(id=>typeof id==="string"?tm.get(id):{...tm.get(id.id),...id})
+          }));
         }
+      } catch { continue; }
+      output += "## "+chapter.title+"\\n\\n";
+      for (const section of data.sections || []) {
+        if (section.title) output += "### "+section.title+"\\n\\n";
+        const originals = section.originalParagraphs || (section.paragraphs||[]).map(p=>({id:p.id,text:p.original||""}));
+        const translations = section.translationParagraphs || (section.paragraphs||[]).map(p=>({id:p.id,text:p.translation||""}));
+        output += "#### Español\\n\\n";
+        for (const p of originals) {
+          output += (p?.text||"")+"\\n\\n";
+          const ph = highlights.filter(h=>h.bookId===book.id&&h.chapterId===chapter.id&&(h.anchors||[]).some(a=>a.paragraphId===p.id));
+          for (const h of ph) output += "> [高亮 / "+h.color+"] "+h.text+"\\n\\n";
+          const pn = notes.filter(n=>n.bookId===book.id&&n.chapterId===chapter.id&&(n.anchors||[]).some(a=>a.paragraphId===p.id));
+          for (const n of pn) output += "> [批注] "+n.quote+"\\n> "+n.text+"\\n\\n";
+        }
+        output += "#### 中文译文\\n\\n";
+        for (const p of translations) output += (p?.text||"")+"\\n\\n";
       }
       const independent = chapterNotes.find(n=>n.bookId===book.id&&n.chapterId===chapter.id);
       if (independent?.text) output += "### 独立章节笔记\n\n"+independent.text+"\n\n";
