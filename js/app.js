@@ -113,7 +113,7 @@ function splitSentences(text, language) {
       .filter(part => part.end > part.start);
   }
   const boundary = language === "original"
-    ? /[.!?…]+(?:["'”»）)]*)?(?:\\s+|$)/gu
+    ? /[.!?…]+(?:["'”»）)]*)?(?:\s+|$)/gu
     : /[。！？!?]+(?:["'”」』）】]*)?/gu;
   const parts = [];
   let start = 0, match;
