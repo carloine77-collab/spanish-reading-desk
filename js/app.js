@@ -121,8 +121,8 @@ function paragraphHTML(paragraph, language) {
   const text = paragraph.text || "";
   const anchors = paragraph.alignmentIds || [];
   const safeId = esc(paragraph.id);
-  const paragraph = '<p class="reader-paragraph ' + language + '" data-paragraph-id="' + safeId + '" data-language="' + language + '" data-align="' + esc(anchors.join("|")) + '">' + renderAnnotatedText(text, paragraph.id, language) + '</p>';
-  return language === "original" ? '<div class="paragraph-wrap"><button class="paragraph-note-trigger" type="button" data-note-paragraph="' + safeId + '" aria-label="为本段添加笔记">＋ 笔记</button>' + paragraph + '</div>' : paragraph;
+  const markup = '<p class="reader-paragraph ' + language + '" data-paragraph-id="' + safeId + '" data-language="' + language + '" data-align="' + esc(anchors.join("|")) + '">' + renderAnnotatedText(text, paragraph.id, language) + '</p>';
+  return language === "original" ? '<div class="paragraph-wrap"><button class="paragraph-note-trigger" type="button" data-note-paragraph="' + safeId + '" aria-label="为本段添加笔记">＋ 笔记</button>' + markup + '</div>' : markup;
 }
 async function getParagraphHighlights(paragraphId) {
   return (await getAll("highlights")).filter(item => item.bookId === state.book.id && item.chapterId === state.chapter.id && (item.anchors || []).some(anchor => anchor.paragraphId === paragraphId));
