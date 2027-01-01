@@ -6,7 +6,8 @@ A personal Spanish digital library for bilingual reading, vocabulary collection,
 
 - Reading-first interface; no streaks, tasks, gamification, or study plans.
 - Static book content is maintained in GitHub by Codex.
-- Vocabulary, highlights, annotations, chapter notes, and reading progress are stored locally in browser IndexedDB.
+- Vocabulary, highlights, annotations, chapter notes, reading progress, and per-book daily reading-time records are stored locally in browser IndexedDB.
+- Reading time is counted only while a book's reader is open in the active, visible browser tab; daily totals and lifetime totals appear in the reader and on the shelf.
 - No AI API, translation API, server, user account, or cloud sync.
 - Personal records are independent of static book content and must survive content updates.
 
