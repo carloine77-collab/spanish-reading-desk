@@ -272,7 +272,8 @@ function bindSelectionTools() {
   $("#add-word").addEventListener("click", async () => {
     const word = state.currentWord;
     const key = word.toLocaleLowerCase("es").normalize("NFC");
-    const existing = await get("vocabulary", key);\n    await put("vocabulary", { ...(existing || {}), key, word, createdAt: existing?.createdAt || new Date().toISOString() });
+    const existing = await get("vocabulary", key);
+    await put("vocabulary", { ...(existing || {}), key, word, createdAt: existing?.createdAt || new Date().toISOString() });
     state.vocabularyCache = await getAll("vocabulary");
     if (state.chapterData) renderReader();
     hideFloating(); updateVocabularyCount();
@@ -491,7 +492,7 @@ function bindExports() {
     if (action === "vocab-txt" || action === "vocab-csv") {
       const from = $("#export-vocab-from").value, to = $("#export-vocab-to").value;
       const words = (await getAll("vocabulary")).filter(item => dateMatches(item, from, to)).sort((a,b)=>dateKey(a.createdAt).localeCompare(dateKey(b.createdAt)) || a.word.localeCompare(b.word,"es"));
-      const content = action==="vocab-txt" ? words.map(item => dateKey(item.createdAt) + "\\t" + item.word).join("\\n") : ["date,word",...words.map(item=>[dateKey(item.createdAt),item.word].map(csvCell).join(","))].join("\\n");
+      const content = action==="vocab-txt" ? words.map(item => dateKey(item.createdAt) + "\t" + item.word).join("\n") : ["date,word",...words.map(item=>[dateKey(item.createdAt),item.word].map(csvCell).join(","))].join("\\n");
       download(action==="vocab-txt"?"vocabulary.txt":"vocabulary.csv",content,action==="vocab-csv"?"text/csv;charset=utf-8":"text/plain;charset=utf-8");
     } else if (action.startsWith("highlights-")) exportHighlights(action.endsWith("csv")?"csv":"txt");
     else if (action.startsWith("notes-")) exportNotes(action.endsWith("md")?"md":"txt");
