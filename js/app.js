@@ -72,34 +72,53 @@ async function openChapter(chapterId) {
     const response = await fetch(chapterMeta.path);
     if (!response.ok) throw new Error("章节文件不存在");
     state.chapterData = await response.json();
+    if (chapterMeta.originalPath && chapterMeta.translationPath) {
+      const [originalResponse, translationResponse] = await Promise.all([fetch(chapterMeta.originalPath), fetch(chapterMeta.translationPath)]);
+      if (!originalResponse.ok || !translationResponse.ok) throw new Error("原文或译文文件不存在");
+      const [originalData, translationData] = await Promise.all([originalResponse.json(), translationResponse.json()]);
+      const originals = new Map((originalData.paragraphs || []).map(p => [p.id, p]));
+      const translations = new Map((translationData.paragraphs || []).map(p => [p.id, p]));
+      state.chapterData.sections = (state.chapterData.sections || []).map(section => ({
+        ...section,
+        originalParagraphs: (section.originalParagraphs || []).map(p => typeof p === "string" ? originals.get(p) : { ...originals.get(p.id), ...p }),
+        translationParagraphs: (section.translationParagraphs || []).map(p => typeof p === "string" ? translations.get(p) : { ...translations.get(p.id), ...p })
+      }));
+    }
   } catch (error) {
     state.chapterData = { sections: [] };
     $("#reader-empty").hidden = false;
-    $("#reader-empty p").textContent = "无法读取章节文件：" + chapterMeta.path + "（" + error.message + "）";
+    $("#reader-empty p").textContent = "无法读取章节数据：" + error.message;
   }
+  state.highlightCache = await getAll("highlights");
   renderReader();
-  saveProgress();
+  await restoreScroll();
+  await saveProgress();
+  await renderAnnotations();
 }
-function flattenParagraphs() {
+function flattenParagraphs(language) {
   const sections = state.chapterData?.sections || [];
-  return sections.flatMap(section => (section.paragraphs || []).map(p => ({ ...p, sectionTitle: section.title || "" })));
+  return sections.flatMap(section => {
+    const explicit = language === "original" ? section.originalParagraphs : section.translationParagraphs;
+    if (explicit) return explicit.map(p => ({ ...p, text: p?.text || "", sectionTitle: section.title || "" }));
+    return (section.paragraphs || []).map(p => ({ id: p.id, alignmentIds: p.alignmentIds || [], text: language === "original" ? p.original || "" : p.translation || "", sectionTitle: section.title || "" }));
+  }).filter(p => p && p.id);
 }
 function renderReader() {
-  const paragraphs = flattenParagraphs();
-  $("#reader-empty").hidden = paragraphs.length > 0;
+  const originals = flattenParagraphs("original");
+  const translations = flattenParagraphs("translation");
+  $("#reader-empty").hidden = originals.length > 0 || translations.length > 0;
   $("#reader-content").dataset.mode = state.mode;
   $("#reader-content").style.maxWidth = state.readingWidth + "px";
   $("#reader-content").style.setProperty("--reader-font", state.fontSize + "px");
   $("#reader-content").style.setProperty("--reader-leading", state.lineHeight);
   document.querySelectorAll(".mode-switch button").forEach(button => button.classList.toggle("selected", button.dataset.mode === state.mode));
-  const original = paragraphs.map(p => paragraphHTML(p, "original")).join("");
-  const translation = paragraphs.map(p => paragraphHTML(p, "translation")).join("");
+  const original = originals.map(p => paragraphHTML(p, "original")).join("");
+  const translation = translations.map(p => paragraphHTML(p, "translation")).join("");
   $("#reader-content").innerHTML = '<div class="reader-column original"><div class="column-label">ESPAÑOL · ORIGINAL</div>' + original + '</div><div class="reader-column translation"><div class="column-label">中文 · 译文</div>' + translation + '</div>';
   bindParagraphHover();
-  restoreScroll();
 }
 function paragraphHTML(paragraph, language) {
-  const text = language === "original" ? paragraph.original || "" : paragraph.translation || "";
+  const text = paragraph.text || "";
   const anchors = paragraph.alignmentIds || [];
   const safeId = esc(paragraph.id);
   return '<p class="reader-paragraph ' + language + '" data-paragraph-id="' + safeId + '" data-language="' + language + '" data-align="' + esc(anchors.join("|")) + '">' + renderAnnotatedText(text, paragraph.id, language) + '</p>';
@@ -139,7 +158,10 @@ function bindParagraphHover() {
     paragraph.addEventListener("mouseleave", () => document.querySelectorAll(".reader-paragraph.linked-hover").forEach(el => el.classList.remove("linked-hover")));
   });
   document.querySelectorAll(".word").forEach(word => word.addEventListener("click", event => {
-    event.stopPropagation(); openWordPopover(word.dataset.word, event.clientX, event.clientY);
+    event.stopPropagation();
+    const mark = word.closest("[data-highlight-id]");
+    if (mark) { state.activeHighlightId = mark.dataset.highlightId; openHighlightPopover(event.clientX, event.clientY); }
+    else openWordPopover(word.dataset.word, event.clientX, event.clientY);
   }));
   document.querySelectorAll("[data-highlight-id]").forEach(mark => mark.addEventListener("click", event => {
     event.stopPropagation(); state.activeHighlightId = mark.dataset.highlightId; openHighlightPopover(event.clientX, event.clientY);
@@ -244,9 +266,10 @@ async function saveAnnotation() {
   const text = $("#annotation-text").value.trim();
   if (!text) return;
   const old = state.editingAnnotationId ? await get("annotations", state.editingAnnotationId) : null;
-  const record = { ...(old || {}), id: old?.id || uid("annotation"), bookId: state.book.id, chapterId: state.chapter.id, anchors: state.selection?.anchors || old?.anchors || [], quote: state.selection?.text || old?.quote || "", text, updatedAt: new Date().toISOString(), createdAt: old?.createdAt || new Date().toISOString() };
+  const record = { ...(old || {}), id: old?.id || uid("annotation"), bookId: state.book.id, chapterId: state.chapter.id, anchors: old?.anchors || state.selection?.anchors || [], quote: old?.quote || state.selection?.text || "", text, updatedAt: new Date().toISOString(), createdAt: old?.createdAt || new Date().toISOString() };
   await put("annotations", record);
-  $("#annotation-dialog").close(); hideFloating(); window.getSelection()?.removeAllRanges();
+  state.editingAnnotationId = null;
+  $("#annotation-dialog").close(); hideFloating(); window.getSelection()?.removeAllRanges(); await renderAnnotations();
 }
 async function openChapterNotes() {
   const key = chapterKey(state.book.id, state.chapter.id);
@@ -263,6 +286,28 @@ async function saveChapterNotes(event) {
 async function refreshHighlights() {
   state.highlightCache = await getAll("highlights");
   if (state.chapterData) renderReader();
+  await renderAnnotations();
+}
+async function renderAnnotations() {
+  if (!state.book || !state.chapter) return;
+  const notes = (await getAll("annotations")).filter(n => n.bookId === state.book.id && n.chapterId === state.chapter.id).sort((a,b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
+  $("#annotation-list").hidden = notes.length === 0;
+  $("#annotation-count").textContent = notes.length + " NOTES";
+  $("#annotation-items").innerHTML = notes.map(note => '<article class="annotation-item"><blockquote>' + esc(note.quote || "独立批注") + '</blockquote><p>' + esc(note.text) + '</p><div class="annotation-actions"><button type="button" data-edit-note="' + esc(note.id) + '">编辑</button><button type="button" data-delete-note="' + esc(note.id) + '">删除</button></div></article>').join("");
+  $("#annotation-items").querySelectorAll("[data-edit-note]").forEach(button => button.addEventListener("click", async () => {
+    const note = await get("annotations", button.dataset.editNote);
+    if (!note) return;
+    state.editingAnnotationId = note.id;
+    state.selection = { anchors: note.anchors || [], text: note.quote || "" };
+    $("#annotation-dialog-title").textContent = "编辑批注";
+    $("#annotation-quote").textContent = note.quote || "";
+    $("#annotation-text").value = note.text || "";
+    $("#annotation-dialog").showModal();
+  }));
+  $("#annotation-items").querySelectorAll("[data-delete-note]").forEach(button => button.addEventListener("click", async () => {
+    await remove("annotations", button.dataset.deleteNote);
+    await renderAnnotations();
+  }));
 }
 async function saveProgress() {
   if (!state.book || !state.chapter) return;
