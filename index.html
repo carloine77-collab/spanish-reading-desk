@@ -1,138 +1,55 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f3ee">
-  <meta name="description" content="A personal Spanish digital library for bilingual reading and annotations.">
-  <title>Spanish Reading Desk</title>
-  <link rel="stylesheet" href="./styles.css">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#171916">
+<title>Spanish Reading Desk</title><link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <div class="app-shell">
-    <header class="topbar">
-      <a class="brand" href="#" id="brand-home" aria-label="返回书架">
-        <span class="brand-mark">S</span>
-        <span><strong>Spanish Reading Desk</strong><small>PERSONAL DIGITAL LIBRARY</small></span>
-      </a>
-      <nav class="top-actions" aria-label="主导航">
-        <button class="nav-button active" id="nav-library" type="button">书架</button>
-        <button class="nav-button" id="nav-vocabulary" type="button">生词本 <span id="vocab-count">0</span></button>
-        <button class="nav-button" id="nav-export" type="button">导出与备份</button>
-      </nav>
-    </header>
-
-    <main>
-      <section id="library-view" class="view">
-        <div class="page-heading">
-          <div>
-            <p class="eyebrow">YOUR READING COLLECTION</p>
-            <h1>书架</h1>
-            <p class="page-description">阅读材料与个人阅读档案。</p>
-          </div>
-          <span class="collection-count" id="book-count">0 ITEMS</span>
-        </div>
-        <div id="book-grid" class="book-grid"></div>
-        <div id="library-empty" class="empty-state" hidden>
-          <div class="empty-icon">▤</div>
-          <h2>书架还是空的</h2>
-          <p>由 Codex 将处理好的书籍元数据、原文和译文加入项目后，材料会自动显示在这里。</p>
-          <span class="empty-hint">内容目录：<code>data/library.json</code></span>
-        </div>
-      </section>
-
-      <section id="reader-view" class="view" hidden>
-        <div class="reader-heading">
-          <button class="back-button" id="back-to-library" type="button">← 书架</button>
-          <div class="reader-title-wrap">
-            <p class="eyebrow" id="reader-author"></p>
-            <h1 id="reader-title">阅读</h1>
-            <p class="chapter-label" id="reader-chapter-label"></p>
-          </div>
-          <div class="reader-heading-actions">
-            <button class="quiet-button" id="open-book-notes" type="button">章节笔记</button>
-          </div>
-        </div>
-        <div class="reader-toolbar">
-          <div class="chapter-select-wrap">
-            <label for="chapter-select">章节</label>
-            <select id="chapter-select"></select>
-          </div>
-          <div class="mode-switch" role="group" aria-label="文本显示模式">
-            <button type="button" data-mode="parallel" class="selected">中西对照</button>
-            <button type="button" data-mode="original">原文</button>
-            <button type="button" data-mode="translation">译文</button>
-          </div>
-          <div class="reader-settings">
-            <label>字号 <input id="font-size" type="range" min="14" max="24" value="17"></label>
-            <label>行距 <input id="line-height" type="range" min="14" max="24" value="19"></label>
-            <label>版宽 <input id="reading-width" type="range" min="680" max="1400" step="40" value="1080"></label>
-          </div>
-        </div>
-        <div class="reader-status"><span id="reading-position">阅读位置已保存</span><span id="selection-help">选中原文可添加高亮或批注；点击单词可加入生词本。</span></div>
-        <div id="reader-content" class="reader-content" aria-live="polite"></div>
-        <section id="annotation-list" class="annotation-list" hidden><div class="annotation-list-heading"><h2>本章批注</h2><span id="annotation-count"></span></div><div id="annotation-items"></div></section>
-        <div id="reader-empty" class="empty-state compact" hidden>
-          <h2>本章尚无文本</h2>
-          <p>请由 Codex 按项目数据结构添加原文、译文和段落对应关系。</p>
-        </div>
-      </section>
-
-      <section id="vocabulary-view" class="view" hidden>
-        <div class="page-heading">
-          <div><p class="eyebrow">PERSONAL WORD LIST</p><h1>生词本</h1><p class="page-description">只保存单词本身，保留西班牙语重音符号。</p></div>
-          <span class="collection-count" id="vocab-total">0 WORDS</span>
-        </div>
-        <div class="list-toolbar"><input id="vocab-search" type="search" placeholder="搜索单词…" autocomplete="off"><span id="vocab-search-count"></span></div>
-        <div id="vocab-list" class="vocab-list"></div>
-        <div id="vocab-empty" class="empty-state compact" hidden><h2>还没有收藏单词</h2><p>阅读时点击西语单词，即可将它加入生词本。</p></div>
-      </section>
-
-      <section id="export-view" class="view" hidden>
-        <div class="page-heading"><div><p class="eyebrow">PORTABILITY & ARCHIVE</p><h1>导出与备份</h1><p class="page-description">个人数据保存在当前浏览器。定期导出备份，以便迁移或恢复。</p></div></div>
-        <div class="export-grid">
-          <article class="export-card"><div class="card-kicker">01 / VOCABULARY</div><h2>生词列表</h2><p>导出纯单词，不附加释义或例句。</p><div class="button-row"><button data-export="vocab-txt">TXT</button><button data-export="vocab-csv">CSV</button></div></article>
-          <article class="export-card"><div class="card-kicker">02 / HIGHLIGHTS</div><h2>高亮文本</h2><p>包含原文选区、颜色、章节和字符位置。</p><div class="button-row"><button data-export="highlights-txt">TXT</button><button data-export="highlights-csv">CSV</button></div></article>
-          <article class="export-card"><div class="card-kicker">03 / ANNOTATIONS</div><h2>批注</h2><p>包含关联原文、批注内容及章节信息。</p><div class="button-row"><button data-export="notes-txt">TXT</button><button data-export="notes-md">Markdown</button></div></article>
-          <article class="export-card"><div class="card-kicker">04 / READING ARCHIVE</div><h2>完整阅读档案</h2><p>按书籍和章节导出原文、译文、高亮及批注。</p><div class="button-row"><button data-export="archive-md">导出 Markdown</button></div></article>
-        </div>
-        <article class="backup-card"><div><p class="eyebrow">PERSONAL DATA</p><h2>个人数据备份与恢复</h2><p>备份包含生词、高亮、批注、独立笔记和阅读进度。备份文件只保存在你选择的位置。</p></div><div class="button-row"><button id="backup-export" class="primary-button">导出完整备份 JSON</button><label class="file-button">恢复备份 JSON<input id="backup-import" type="file" accept="application/json,.json"></label></div><p class="backup-warning">恢复将合并同 ID 数据并更新对应记录，不会删除项目中的书籍原文和译文。建议恢复前先导出一份当前备份。</p></article>
-      </section>
-    </main>
-    <footer class="app-footer"><span>SPANISH READING DESK</span><span>静态内容 · 本地个人档案 · 无外部 API</span></footer>
-  </div>
-
-  <div id="word-popover" class="word-popover" hidden>
-    <span id="popover-word"></span><button id="lookup-word" type="button">查 RAE 词典</button><button id="add-word" type="button">加入生词本</button><button id="close-word-popover" class="icon-button" type="button" aria-label="关闭">×</button>
-  </div>
-  <div id="selection-toolbar" class="selection-toolbar" hidden>
-    <span id="selected-text-preview"></span>
-    <button data-selection-action="highlight" type="button">高亮</button>
-    <button data-selection-action="annotate" type="button">添加批注</button>
-  </div>
-  <div id="highlight-popover" class="highlight-popover" hidden>
-    <span>高亮颜色</span>
-    <button data-color="yellow" class="swatch yellow" aria-label="黄色"></button>
-    <button data-color="blue" class="swatch blue" aria-label="蓝色"></button>
-    <button data-color="green" class="swatch green" aria-label="绿色"></button>
-    <button data-color="pink" class="swatch pink" aria-label="粉色"></button>
-    <button id="remove-highlight" class="text-action" type="button">取消高亮</button>
-  </div>
-  <dialog id="annotation-dialog" class="annotation-dialog">
-    <form method="dialog" id="annotation-form">
-      <div class="dialog-heading"><div><p class="eyebrow">READING NOTE</p><h2 id="annotation-dialog-title">添加批注</h2></div><button class="icon-button" value="cancel" aria-label="关闭">×</button></div>
-      <blockquote id="annotation-quote"></blockquote>
-      <textarea id="annotation-text" rows="6" placeholder="写下你的批注…" required></textarea>
-      <div class="dialog-actions"><button value="cancel" class="quiet-button">取消</button><button id="save-annotation" value="default" class="primary-button">保存批注</button></div>
-    </form>
-  </dialog>
-  <dialog id="notes-dialog" class="annotation-dialog">
-    <form method="dialog">
-      <div class="dialog-heading"><div><p class="eyebrow">CHAPTER NOTES</p><h2>章节独立笔记</h2></div><button class="icon-button" value="cancel" aria-label="关闭">×</button></div>
-      <textarea id="chapter-note-text" rows="8" placeholder="记录不依附于特定选区的章节笔记…"></textarea>
-      <div class="dialog-actions"><button value="cancel" class="quiet-button">取消</button><button id="save-chapter-note" value="default" class="primary-button">保存笔记</button></div>
-    </form>
-  </dialog>
-  <script type="module" src="./js/app.js"></script>
-</body>
-</html>
+<div class="app-shell">
+<header class="topbar">
+<a class="brand" href="#" id="brand-home" aria-label="书架"><span class="brand-mark">S</span><strong>Spanish Reading Desk</strong></a>
+<nav class="top-actions" aria-label="主导航">
+<button class="nav-button active" id="nav-library" type="button">书架</button>
+<button class="nav-button" id="nav-vocabulary" type="button">生词本 <span id="vocab-count">0</span></button>
+<button class="nav-button" id="nav-export" type="button">导出</button>
+</nav></header>
+<main>
+<section id="library-view" class="view">
+<div class="page-heading"><h1>书架</h1><span class="collection-count" id="book-count">0</span></div>
+<div id="book-grid" class="book-grid"></div>
+<div id="library-empty" class="empty-state" hidden><h2>书架为空</h2></div>
+</section>
+<section id="reader-view" class="view" hidden>
+<div class="reader-heading"><button class="back-button" id="back-to-library" type="button">← 书架</button><div class="reader-title-wrap"><p class="eyebrow" id="reader-author"></p><h1 id="reader-title">阅读</h1><p class="chapter-label" id="reader-chapter-label"></p></div><div class="reader-heading-actions"><button class="quiet-button" id="open-book-notes" type="button">章节笔记</button></div></div>
+<div class="reader-toolbar"><div class="chapter-select-wrap"><label for="chapter-select">章节</label><select id="chapter-select"></select></div><div class="mode-switch" role="group" aria-label="文本显示模式"><button type="button" data-mode="parallel" class="selected">中西对照</button><button type="button" data-mode="original">原文</button><button type="button" data-mode="translation">译文</button></div><div class="reader-settings"><label>字号 <input id="font-size" type="range" min="14" max="24" value="17"></label><label>行距 <input id="line-height" type="range" min="14" max="24" value="19"></label><label>版宽 <input id="reading-width" type="range" min="680" max="1400" step="40" value="1080"></label></div></div>
+<div class="reader-status"><span id="reading-position"></span><span id="selection-help"></span></div>
+<div id="reader-content" class="reader-content" aria-live="polite"></div>
+<section id="annotation-list" class="annotation-list" hidden><div class="annotation-list-heading"><h2>本章批注</h2><span id="annotation-count"></span></div><div id="annotation-items"></div></section>
+<div id="reader-empty" class="empty-state compact" hidden><h2>本章暂无文本</h2></div>
+</section>
+<section id="vocabulary-view" class="view" hidden>
+<div class="page-heading"><h1>生词本</h1><span class="collection-count" id="vocab-total">0</span></div>
+<div class="filter-bar"><input id="vocab-search" type="search" placeholder="搜索单词" autocomplete="off"><label>起始日期<input id="vocab-from" type="date"></label><label>结束日期<input id="vocab-to" type="date"></label><button id="vocab-date-clear" class="quiet-button" type="button">清除日期</button><span id="vocab-search-count"></span></div>
+<div id="vocab-list" class="vocab-list"></div>
+<div id="vocab-empty" class="empty-state compact" hidden><h2>没有单词</h2></div>
+</section>
+<section id="export-view" class="view" hidden>
+<div class="page-heading"><h1>导出</h1></div>
+<div class="export-grid">
+<article class="export-card"><h2>生词本</h2><div class="export-filters"><label>起始日期<input id="export-vocab-from" type="date"></label><label>结束日期<input id="export-vocab-to" type="date"></label></div><div class="button-row"><button data-export="vocab-txt" type="button">TXT</button><button data-export="vocab-csv" type="button">CSV</button></div></article>
+<article class="export-card"><h2>高亮</h2><div class="button-row"><button data-export="highlights-txt" type="button">TXT</button><button data-export="highlights-csv" type="button">CSV</button></div></article>
+<article class="export-card"><h2>批注</h2><div class="button-row"><button data-export="notes-txt" type="button">TXT</button><button data-export="notes-md" type="button">Markdown</button></div></article>
+<article class="export-card"><h2>阅读档案</h2><div class="button-row"><button data-export="archive-md" type="button">Markdown</button></div></article>
+</div>
+<article class="backup-card"><h2>个人数据</h2><div class="button-row"><button id="backup-export" class="primary-button" type="button">导出 JSON</button><label class="file-button">导入 JSON<input id="backup-import" type="file" accept="application/json,.json"></label></div></article>
+</section>
+</main>
+<footer class="app-footer">SPANISH READING DESK</footer>
+</div>
+<div id="word-popover" class="word-popover" hidden><span id="popover-word"></span><button id="lookup-word" type="button">RAE</button><button id="add-word" type="button">加入生词本</button><button id="close-word-popover" class="icon-button" type="button" aria-label="关闭">×</button></div>
+<div id="selection-toolbar" class="selection-toolbar" hidden><span id="selected-text-preview"></span><button data-selection-action="highlight" type="button">高亮</button><button data-selection-action="annotate" type="button">批注</button></div>
+<div id="highlight-popover" class="highlight-popover" hidden><span>颜色</span><button data-color="yellow" class="swatch yellow" aria-label="黄色"></button><button data-color="blue" class="swatch blue" aria-label="蓝色"></button><button data-color="green" class="swatch green" aria-label="绿色"></button><button data-color="pink" class="swatch pink" aria-label="粉色"></button><button id="remove-highlight" class="text-action" type="button">取消</button></div>
+<dialog id="annotation-dialog" class="annotation-dialog"><form method="dialog" id="annotation-form"><div class="dialog-heading"><h2 id="annotation-dialog-title">批注</h2><button class="icon-button" value="cancel" aria-label="关闭">×</button></div><blockquote id="annotation-quote"></blockquote><textarea id="annotation-text" rows="6" placeholder="批注" required></textarea><div class="dialog-actions"><button value="cancel" class="quiet-button">取消</button><button id="save-annotation" value="default" class="primary-button">保存</button></div></form></dialog>
+<dialog id="notes-dialog" class="annotation-dialog"><form method="dialog"><div class="dialog-heading"><h2>章节笔记</h2><button class="icon-button" value="cancel" aria-label="关闭">×</button></div><textarea id="chapter-note-text" rows="8" placeholder="章节笔记"></textarea><div class="dialog-actions"><button value="cancel" class="quiet-button">取消</button><button id="save-chapter-note" value="default" class="primary-button">保存</button></div></form></dialog>
+<script type="module" src="./js/app.js"></script>
+</body></html>
