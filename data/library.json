@@ -1,4 +1,67 @@
 {
   "schemaVersion": 1,
-  "books": []
+  "books": [
+    {
+      "id": "el-ruido-de-las-cosas-al-caer",
+      "title": "El ruido de las cosas al caer",
+      "titleTranslation": "坠物之声",
+      "author": "Juan Gabriel Vásquez",
+      "language": "es",
+      "translationLanguage": "zh",
+      "publicationDate": "2011",
+      "description": "西班牙语原文与用户提供的中文译本逐段对照阅读。中文段落与西语段落边界不同，当前对应关系按文本顺序及累计长度建立，属于初步对齐，尚未逐段人工核验。",
+      "alignmentStatus": "provisional",
+      "alignmentNote": "对照关系为初步顺序匹配，不应视为已人工核验的句段对应。每个对应组可包含多个西语段落和一个中文段落。",
+      "chapters": [
+        {
+          "id": "chapter-01",
+          "title": "I. Una sola sombra larga · I 孤影长",
+          "path": "data/books/el-ruido-de-las-cosas-al-caer/chapter-01.json",
+          "originalParagraphCount": 182,
+          "translationParagraphCount": 128,
+          "alignmentGroupCount": 128
+        },
+        {
+          "id": "chapter-02",
+          "title": "II. Nunca será uno de mis muertos · II 永不属于我的死者",
+          "path": "data/books/el-ruido-de-las-cosas-al-caer/chapter-02.json",
+          "originalParagraphCount": 258,
+          "translationParagraphCount": 193,
+          "alignmentGroupCount": 193
+        },
+        {
+          "id": "chapter-03",
+          "title": "III. La mirada de los ausentes · III 消失者的注视",
+          "path": "data/books/el-ruido-de-las-cosas-al-caer/chapter-03.json",
+          "originalParagraphCount": 227,
+          "translationParagraphCount": 185,
+          "alignmentGroupCount": 185
+        },
+        {
+          "id": "chapter-04",
+          "title": "IV. Somos todos escapados · IV 我们都是逃离者",
+          "path": "data/books/el-ruido-de-las-cosas-al-caer/chapter-04.json",
+          "originalParagraphCount": 287,
+          "translationParagraphCount": 214,
+          "alignmentGroupCount": 214
+        },
+        {
+          "id": "chapter-05",
+          "title": "V. WHAT’S THERE TO LIVE FOR? · V 在那里为何而活？",
+          "path": "data/books/el-ruido-de-las-cosas-al-caer/chapter-05.json",
+          "originalParagraphCount": 273,
+          "translationParagraphCount": 157,
+          "alignmentGroupCount": 157
+        },
+        {
+          "id": "chapter-06",
+          "title": "VI. Arriba, arriba, arriba · VI 向上，向上，向上",
+          "path": "data/books/el-ruido-de-las-cosas-al-caer/chapter-06.json",
+          "originalParagraphCount": 278,
+          "translationParagraphCount": 204,
+          "alignmentGroupCount": 204
+        }
+      ]
+    }
+  ]
 }
