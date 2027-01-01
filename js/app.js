@@ -76,13 +76,20 @@ async function openBook(bookId) {
   $("#reader-author").textContent = state.book.author || "";
   $("#chapter-select").innerHTML = (state.book.chapters || []).map(chapter => '<option value="' + esc(chapter.id) + '">' + esc(chapter.title) + '</option>').join("");
   if (!state.book.chapters?.length) {
-    state.chapter = null; state.chapterData = null; renderReader(); showView("reader"); return;
+    state.chapter = null;
+    state.chapterData = null;
+    showView("reader");
+    renderReader();
+    return;
   }
   const saved = await get("progress", state.book.id);
   const initial = state.book.chapters.some(ch => ch.id === saved?.chapterId) ? saved.chapterId : state.book.chapters[0].id;
   $("#chapter-select").value = initial;
-  await openChapter(initial);
+  // The reader must be visible before restoring its internal scroll panes.
+  // A scrollTop assignment inside a hidden view is clamped to zero by the browser.
+  state.chapter = null;
   showView("reader");
+  await openChapter(initial);
 }
 async function openChapter(chapterId) {
   const chapterMeta = state.book.chapters.find(ch => ch.id === chapterId);
@@ -516,21 +523,35 @@ async function renderAnnotations() {
   }));
 }
 async function saveProgress() {
-  if (!state.book || !state.chapter) return;
-  const progress = await get("progress", state.book.id) || { bookId: state.book.id };
-  progress.chapterId = state.chapter.id;
-  progress.originalScrollTop = $('[data-scroll-language="original"]')?.scrollTop || 0;
-  progress.translationScrollTop = $('[data-scroll-language="translation"]')?.scrollTop || 0;
-  progress.updatedAt = new Date().toISOString();
+  if (!state.book || !state.chapter || $("#reader-view").hidden) return;
+  const progress = {
+    bookId: state.book.id,
+    chapterId: state.chapter.id,
+    originalScrollTop: $('[data-scroll-language="original"]')?.scrollTop || 0,
+    translationScrollTop: $('[data-scroll-language="translation"]')?.scrollTop || 0,
+    updatedAt: new Date().toISOString()
+  };
   await put("progress", progress);
   $("#reading-position").textContent = "阅读位置已保存";
 }
 let scrollSaveTimer;
+function scheduleProgressSave() {
+  clearTimeout(scrollSaveTimer);
+  scrollSaveTimer = setTimeout(() => {
+    scrollSaveTimer = null;
+    saveProgress().catch(error => console.error("阅读位置保存失败。", error));
+  }, 180);
+}
+function flushProgressSave() {
+  if (!state.book || !state.chapter || $("#reader-view").hidden) return;
+  clearTimeout(scrollSaveTimer);
+  scrollSaveTimer = null;
+  saveProgress().catch(error => console.error("阅读位置保存失败。", error));
+}
 function bindColumnScroll() {
   document.querySelectorAll(".column-scroll").forEach(pane => pane.addEventListener("scroll", () => {
     if (!state.book || !state.chapter || $("#reader-view").hidden) return;
-    clearTimeout(scrollSaveTimer);
-    scrollSaveTimer = setTimeout(saveProgress, 250);
+    scheduleProgressSave();
   }, { passive: true }));
 }
 async function restoreScroll() {
@@ -538,8 +559,8 @@ async function restoreScroll() {
   const sameChapter = progress?.chapterId === state.chapter.id;
   const original = $('[data-scroll-language="original"]');
   const translation = $('[data-scroll-language="translation"]');
-  if (original) original.scrollTop = sameChapter ? (progress.originalScrollTop || 0) : 0;
-  if (translation) translation.scrollTop = sameChapter ? (progress.translationScrollTop || 0) : 0;
+  if (original) original.scrollTop = sameChapter ? (Number(progress.originalScrollTop) || 0) : 0;
+  if (translation) translation.scrollTop = sameChapter ? (Number(progress.translationScrollTop) || 0) : 0;
 }
 let readingClock = null;
 let readingClockTimer = null;
@@ -547,7 +568,11 @@ function readerIsActive() {
   return Boolean(state.book && state.chapter && !$("#reader-view").hidden && document.visibilityState === "visible" && document.hasFocus());
 }
 function bindReadingTimeTracking() {
-  document.addEventListener("visibilitychange", syncReadingClock);
+  document.addEventListener("visibilitychange", () => {
+    syncReadingClock();
+    if (document.visibilityState === "hidden") flushProgressSave();
+  });
+  window.addEventListener("pagehide", flushProgressSave);
   window.addEventListener("focus", syncReadingClock);
   window.addEventListener("blur", pauseReadingClock);
   window.addEventListener("pagehide", pauseReadingClock);
