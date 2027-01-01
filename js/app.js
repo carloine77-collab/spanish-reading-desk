@@ -230,6 +230,11 @@ function openHighlightPopover(x,y) {
 function hideFloating() { ["word-popover","selection-toolbar","highlight-popover"].forEach(id => $("#"+id).hidden = true); }
 function bindSelectionTools() {
   $("#close-word-popover").addEventListener("click", hideFloating);
+  $("#lookup-word").addEventListener("click", () => {
+    if (!state.currentWord) return;
+    window.open("https://dle.rae.es/" + encodeURIComponent(state.currentWord), "_blank", "noopener,noreferrer");
+    hideFloating();
+  });
   $("#add-word").addEventListener("click", async () => {
     const word = state.currentWord;
     const key = word.toLocaleLowerCase("es").normalize("NFC");
