@@ -155,7 +155,7 @@ function renderAnnotatedText(text, paragraphId, language) {
   for (const range of ranges) {
     if (range.start < cursor || range.end > text.length || range.start >= range.end) continue;
     html += renderWords(text.slice(cursor, range.start));
-    html += '<mark class="' + (COLOR_CLASSES[range.color] || COLOR_CLASSES.yellow) + '" data-highlight-id="' + esc(range.id) + '">' + renderWords(text.slice(range.start, range.end)) + '</mark>';
+    html += '<mark class="' + (COLOR_CLASSES[range.color] || COLOR_CLASSES.pink) + '" data-highlight-id="' + esc(range.id) + '">' + renderWords(text.slice(range.start, range.end)) + '</mark>';
     cursor = range.end;
   }
   html += renderWords(text.slice(cursor));
@@ -281,7 +281,7 @@ function bindSelectionTools() {
   $("#selection-toolbar").querySelectorAll("[data-selection-action]").forEach(button => button.addEventListener("click", async () => {
     if (!state.selection) return;
     if (button.dataset.selectionAction === "highlight") {
-      await createHighlight("yellow");
+      await createHighlight("pink");
       hideFloating(); window.getSelection()?.removeAllRanges();
     } else openAnnotationDialog();
   }));
