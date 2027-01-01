@@ -35,4 +35,11 @@
 .paragraph-note-marker{background:#e9eee5;color:#465b48;border:1px solid #c4cbbb;border-radius:3px}
 .mark-yellow{background:#e5d39a;color:inherit}.mark-blue{background:#c9dff0;color:inherit}.mark-green{background:#d2e5cf;color:inherit}.mark-pink{background:#dfb5c0;color:inherit}
 .word.word-saved{background:#e8dfb9;border-bottom:1px solid #a18b45;color:#4a4638;border-radius:2px;padding:0 1px}
-@media(max-width:900px){.vocab-day-words{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:620px){.filter-bar{align-items:stretch}.filter-bar label{flex:1;min-width:135px;flex-direction:column;align-items:flex-start}.filter-bar input[type=date]{width:100%}.vocab-day-words{grid-template-columns:repeat(2,minmax(0,1fr))}.export-grid{grid-template-columns:1fr}}@media(max-width:380px){.vocab-day-words{grid-template-columns:1fr}}
+/* Vocabulary layout: explicit desktop columns; responsive reduction on smaller screens. */
+#vocab-list{display:grid;grid-template-columns:minmax(0,1fr);width:100%;min-width:0}
+#vocab-list>.vocab-day{display:block;width:100%;min-width:0}
+#vocab-list .vocab-day-words{display:grid;width:100%;min-width:0;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media(max-width:1100px){#vocab-list .vocab-day-words{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:700px){#vocab-list .vocab-day-words{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){#vocab-list .vocab-day-words{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:620px){.filter-bar{align-items:stretch}.filter-bar label{flex:1;min-width:135px;flex-direction:column;align-items:flex-start}.filter-bar input[type=date]{width:100%}.export-grid{grid-template-columns:1fr}}
