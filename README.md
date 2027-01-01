@@ -46,7 +46,7 @@ The repository is public. To publish the static site, open **Settings → Pages*
 
 `https://carloine77-collab.github.io/spanish-reading-desk/`
 
-If Pages is not enabled for the repository, GitHub may take a few minutes to publish the first deployment.
+If Pages is not enabled for the repository, GitHub may take a few minutes to publish the first deployment. After changing repository visibility, push a new commit to `main` to trigger a fresh Pages deployment.
 
 ## Personal data and backups
 
