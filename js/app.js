@@ -121,7 +121,8 @@ function paragraphHTML(paragraph, language) {
   const text = paragraph.text || "";
   const anchors = paragraph.alignmentIds || [];
   const safeId = esc(paragraph.id);
-  return '<p class="reader-paragraph ' + language + '" data-paragraph-id="' + safeId + '" data-language="' + language + '" data-align="' + esc(anchors.join("|")) + '">' + renderAnnotatedText(text, paragraph.id, language) + '</p>';
+  const paragraph = '<p class="reader-paragraph ' + language + '" data-paragraph-id="' + safeId + '" data-language="' + language + '" data-align="' + esc(anchors.join("|")) + '">' + renderAnnotatedText(text, paragraph.id, language) + '</p>';
+  return language === "original" ? '<div class="paragraph-wrap"><button class="paragraph-note-trigger" type="button" data-note-paragraph="' + safeId + '" aria-label="为本段添加笔记">＋ 笔记</button>' + paragraph + '</div>' : paragraph;
 }
 async function getParagraphHighlights(paragraphId) {
   return (await getAll("highlights")).filter(item => item.bookId === state.book.id && item.chapterId === state.chapter.id && (item.anchors || []).some(anchor => anchor.paragraphId === paragraphId));
@@ -162,6 +163,13 @@ function bindParagraphHover() {
     const mark = word.closest("[data-highlight-id]");
     if (mark) { state.activeHighlightId = mark.dataset.highlightId; openHighlightPopover(event.clientX, event.clientY); }
     else openWordPopover(word.dataset.word, event.clientX, event.clientY);
+  }));
+  document.querySelectorAll("[data-note-paragraph]").forEach(button => button.addEventListener("click", () => {
+    const paragraph = document.querySelector('.reader-paragraph.original[data-paragraph-id="' + CSS.escape(button.dataset.noteParagraph) + '"]');
+    if (!paragraph) return;
+    const text = paragraph.textContent || "";
+    state.selection = { anchors: [{ paragraphId: button.dataset.noteParagraph, start: 0, end: text.length, text }], text };
+    openAnnotationDialog();
   }));
   document.querySelectorAll("[data-highlight-id]").forEach(mark => mark.addEventListener("click", event => {
     event.stopPropagation(); state.activeHighlightId = mark.dataset.highlightId; openHighlightPopover(event.clientX, event.clientY);
