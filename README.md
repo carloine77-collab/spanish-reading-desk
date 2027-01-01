@@ -42,7 +42,7 @@ Then open `http://localhost:8000`. Opening `index.html` directly as a file is no
 
 ## GitHub Pages
 
-The repository is public. To publish the static site, open **Settings → Pages**, select **Deploy from a branch**, choose `main` and `/(root)`, then save. The site will be available at:
+The repository is public. To publish the static site, open **Settings → Pages** and set **Build and deployment → Source** to **GitHub Actions**. The repository workflow validates the JavaScript/JSON files and deploys the root directory after each push to `main`. The first deployment will run after Pages is enabled in Settings. The site will be available at:
 
 `https://carloine77-collab.github.io/spanish-reading-desk/`
 
