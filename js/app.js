@@ -1,7 +1,7 @@
 import { getAll, get, put, remove, exportPersonalData, importPersonalData } from "./storage.js";
 
 const $ = selector => document.querySelector(selector);
-const state = { manifest: null, book: null, chapter: null, chapterData: null, mode: "parallel", selection: null, editingAnnotationId: null, activeHighlightId: null, annotationCache: [], vocabularyCache: [], fontSize: 17, lineHeight: 1.9, readingWidth: 1080 };
+const state = { manifest: null, book: null, chapter: null, chapterData: null, sentenceAlignment: null, mode: "parallel", selection: null, editingAnnotationId: null, activeHighlightId: null, annotationCache: [], vocabularyCache: [], fontSize: 17, lineHeight: 1.9, readingWidth: 1080 };
 const COLOR_CLASSES = { yellow: "mark-yellow", blue: "mark-blue", green: "mark-green", pink: "mark-pink" };
 const uid = prefix => prefix + "-" + crypto.randomUUID();
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
@@ -67,6 +67,7 @@ async function openChapter(chapterId) {
   const chapterMeta = state.book.chapters.find(ch => ch.id === chapterId);
   if (!chapterMeta) return;
   state.chapter = chapterMeta;
+  state.sentenceAlignment = null;
   $("#reader-chapter-label").textContent = chapterMeta.title;
   try {
     const response = await fetch(chapterMeta.path);
@@ -127,26 +128,34 @@ function splitSentences(text, language) {
 function alignSentenceGroups(originals, translations) {
   const n = originals.length, m = translations.length;
   if (!n || !m) return [];
-  const totalOriginal = originals.reduce((sum, item) => sum + Math.max(1, item.end - item.start), 0);
-  const totalTranslation = translations.reduce((sum, item) => sum + Math.max(1, item.end - item.start), 0);
-  const dp = Array.from({ length: n + 1 }, () => Array(m + 1).fill(Infinity));
-  const back = Array.from({ length: n + 1 }, () => Array(m + 1).fill(null));
+  const prefixOriginal = new Float64Array(n + 1);
+  const prefixTranslation = new Float64Array(m + 1);
+  for (let i = 0; i < n; i++) prefixOriginal[i + 1] = prefixOriginal[i] + originals[i].end - originals[i].start;
+  for (let j = 0; j < m; j++) prefixTranslation[j + 1] = prefixTranslation[j] + translations[j].end - translations[j].start;
+  const totalOriginal = prefixOriginal[n], totalTranslation = prefixTranslation[m];
+  const maxOriginal = Math.min(n, Math.max(3, Math.ceil(n / m) + 1));
+  const maxTranslation = Math.min(m, Math.max(3, Math.ceil(m / n) + 1));
+  const dp = Array.from({ length: n + 1 }, () => {
+    const row = new Float64Array(m + 1);
+    row.fill(Infinity);
+    return row;
+  });
+  const back = Array.from({ length: n + 1 }, () => new Uint8Array(m + 1));
   dp[0][0] = 0;
   for (let i = 0; i <= n; i++) {
     for (let j = 0; j <= m; j++) {
-      if (!Number.isFinite(dp[i][j])) continue;
-      for (let takeOriginal = 1; takeOriginal <= 3 && i + takeOriginal <= n; takeOriginal++) {
-        for (let takeTranslation = 1; takeTranslation <= 3 && j + takeTranslation <= m; takeTranslation++) {
-          const originalLength = originals.slice(i, i + takeOriginal).reduce((sum, item) => sum + item.end - item.start, 0);
-          const translationLength = translations.slice(j, j + takeTranslation).reduce((sum, item) => sum + item.end - item.start, 0);
-          const originalShare = originalLength / totalOriginal;
-          const translationShare = translationLength / totalTranslation;
+      const current = dp[i][j];
+      if (!Number.isFinite(current)) continue;
+      for (let takeOriginal = 1; takeOriginal <= maxOriginal && i + takeOriginal <= n; takeOriginal++) {
+        const originalShare = (prefixOriginal[i + takeOriginal] - prefixOriginal[i]) / totalOriginal;
+        for (let takeTranslation = 1; takeTranslation <= maxTranslation && j + takeTranslation <= m; takeTranslation++) {
+          const translationShare = (prefixTranslation[j + takeTranslation] - prefixTranslation[j]) / totalTranslation;
           const lengthCost = Math.abs(Math.log((originalShare + 0.0001) / (translationShare + 0.0001)));
-          const groupingCost = 0.14 * (takeOriginal + takeTranslation - 2) + 0.035 * Math.abs(takeOriginal - takeTranslation);
-          const next = dp[i][j] + lengthCost + groupingCost;
+          const groupingCost = 0.2 * (takeOriginal + takeTranslation - 2) + 0.03 * Math.abs(takeOriginal - takeTranslation);
+          const next = current + lengthCost + groupingCost;
           if (next < dp[i + takeOriginal][j + takeTranslation]) {
             dp[i + takeOriginal][j + takeTranslation] = next;
-            back[i + takeOriginal][j + takeTranslation] = { i, j, takeOriginal, takeTranslation };
+            back[i + takeOriginal][j + takeTranslation] = (takeOriginal - 1) * maxTranslation + takeTranslation;
           }
         }
       }
@@ -155,39 +164,38 @@ function alignSentenceGroups(originals, translations) {
   const aligned = [];
   let i = n, j = m;
   while (i > 0 && j > 0) {
-    const step = back[i][j];
-    if (!step) break;
-    aligned.push({ original: originals.slice(step.i, i), translation: translations.slice(step.j, j) });
-    i = step.i;
-    j = step.j;
+    const code = back[i][j];
+    if (!code) return [];
+    const takeOriginal = Math.floor((code - 1) / maxTranslation) + 1;
+    const takeTranslation = (code - 1) % maxTranslation + 1;
+    aligned.push({
+      original: originals.slice(i - takeOriginal, i),
+      translation: translations.slice(j - takeTranslation, j)
+    });
+    i -= takeOriginal;
+    j -= takeTranslation;
   }
   return aligned.reverse();
 }
 function buildSentenceAlignment(originals, translations) {
-  const groups = new Map();
-  for (const [language, paragraphs] of [["original", originals], ["translation", translations]]) {
-    for (const paragraph of paragraphs) {
-      for (const alignmentId of paragraph.alignmentIds || []) {
-        if (!groups.has(alignmentId)) groups.set(alignmentId, { original: [], translation: [] });
-        const sentences = splitSentences(paragraph.text || "", language).map(sentence => ({ ...sentence, paragraphId: paragraph.id }));
-        groups.get(alignmentId)[language].push(...sentences);
+  const originalSentences = originals.flatMap(paragraph =>
+    splitSentences(paragraph.text || "", "original").map(sentence => ({ ...sentence, paragraphId: paragraph.id }))
+  );
+  const translationSentences = translations.flatMap(paragraph =>
+    splitSentences(paragraph.text || "", "translation").map(sentence => ({ ...sentence, paragraphId: paragraph.id }))
+  );
+  const pairs = alignSentenceGroups(originalSentences, translationSentences);
+  const result = new Map();
+  pairs.forEach((pair, index) => {
+    const sentenceId = "sentence-" + index;
+    for (const [language, sentences] of [["original", pair.original], ["translation", pair.translation]]) {
+      for (const sentence of sentences) {
+        const key = language + "|" + sentence.paragraphId;
+        if (!result.has(key)) result.set(key, []);
+        result.get(key).push({ ...sentence, sentenceId });
       }
     }
-  }
-  const result = new Map();
-  for (const [alignmentId, group] of groups) {
-    const pairs = alignSentenceGroups(group.original, group.translation);
-    pairs.forEach((pair, index) => {
-      const sentenceId = "sentence-" + alignmentId + "-" + index;
-      for (const [language, sentences] of [["original", pair.original], ["translation", pair.translation]]) {
-        for (const sentence of sentences) {
-          const key = language + "|" + sentence.paragraphId;
-          if (!result.has(key)) result.set(key, []);
-          result.get(key).push({ ...sentence, sentenceId });
-        }
-      }
-    });
-  }
+  });
   return result;
 }
 function renderSentenceMarkup(text, paragraphId, language) {
@@ -208,7 +216,7 @@ function renderReader() {
   const hadReaderPanes = Boolean(document.querySelector('[data-scroll-language="original"]') || document.querySelector('[data-scroll-language="translation"]'));
   const originals = flattenParagraphs("original");
   const translations = flattenParagraphs("translation");
-  state.sentenceAlignment = buildSentenceAlignment(originals, translations);
+  if (!state.sentenceAlignment) state.sentenceAlignment = buildSentenceAlignment(originals, translations);
   $("#reader-empty").hidden = originals.length > 0 || translations.length > 0;
   $("#reader-content").dataset.mode = state.mode;
   $("#reader-content").style.maxWidth = state.readingWidth + "px";
