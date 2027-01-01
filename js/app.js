@@ -284,26 +284,35 @@ function scrollSentenceIntoView(target, pane) {
   pane.scrollTo({ top: Math.max(0, pane.scrollTop + delta), behavior: "smooth" });
 }
 function bindParagraphHover() {
-  document.querySelectorAll(".reader-sentence").forEach(sentence => {
-    sentence.addEventListener("mouseenter", () => {
+  const reader = $("#reader-content");
+  if (reader.dataset.sentenceHoverBound !== "true") {
+    reader.dataset.sentenceHoverBound = "true";
+    reader.addEventListener("pointerover", event => {
+      const sentence = event.target.closest?.(".reader-sentence");
+      if (!sentence || !reader.contains(sentence)) return;
+      const previous = event.relatedTarget?.nodeType === 1 ? event.relatedTarget.closest(".reader-sentence") : null;
+      if (previous === sentence) return;
+      reader.querySelectorAll(".reader-sentence.linked-hover").forEach(el => el.classList.remove("linked-hover"));
       const sentenceId = sentence.dataset.sentenceId;
-      document.querySelectorAll(".reader-sentence.linked-hover").forEach(el => el.classList.remove("linked-hover"));
-      if (!sentenceId) {
-        sentence.classList.add("linked-hover");
-        return;
-      }
-      const peers = [...document.querySelectorAll(".reader-sentence")].filter(el => el.dataset.sentenceId === sentenceId);
+      const peers = sentenceId
+        ? [...reader.querySelectorAll(".reader-sentence")].filter(el => el.dataset.sentenceId === sentenceId)
+        : [sentence];
       peers.forEach(el => el.classList.add("linked-hover"));
+      if (!sentenceId) return;
       const sourceLanguage = sentence.dataset.language;
       const targetLanguage = sourceLanguage === "original" ? "translation" : "original";
       const target = peers.find(el => el.dataset.language === targetLanguage);
-      const targetPane = document.querySelector('[data-scroll-language="' + targetLanguage + '"]');
+      const targetPane = reader.querySelector('[data-scroll-language="' + targetLanguage + '"]');
       scrollSentenceIntoView(target, targetPane);
     });
-    sentence.addEventListener("mouseleave", () => {
-      document.querySelectorAll(".reader-sentence.linked-hover").forEach(el => el.classList.remove("linked-hover"));
+    reader.addEventListener("pointerout", event => {
+      const sentence = event.target.closest?.(".reader-sentence");
+      if (!sentence || !reader.contains(sentence)) return;
+      const next = event.relatedTarget?.nodeType === 1 ? event.relatedTarget.closest(".reader-sentence") : null;
+      if (next === sentence) return;
+      reader.querySelectorAll(".reader-sentence.linked-hover").forEach(el => el.classList.remove("linked-hover"));
     });
-  });
+  }
   document.querySelectorAll(".word").forEach(word => word.addEventListener("click", event => {
     event.stopPropagation();
     const mark = word.closest("[data-highlight-id]");
