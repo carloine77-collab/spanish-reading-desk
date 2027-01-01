@@ -315,9 +315,9 @@ function bindParagraphHover() {
   }
   document.querySelectorAll(".word").forEach(word => word.addEventListener("click", event => {
     event.stopPropagation();
-    const mark = word.closest("[data-highlight-id]");
-    if (mark) { state.activeHighlightId = mark.dataset.highlightId; openHighlightPopover(event.clientX, event.clientY); }
-    else openWordPopover(word.dataset.word, event.clientX, event.clientY);
+    // Word lookup and vocabulary actions take priority inside highlighted text.
+    // Clicking the highlighted mark outside a word still opens its color controls.
+    openWordPopover(word.dataset.word, event.clientX, event.clientY);
   }));
   document.querySelectorAll("[data-note-paragraph]").forEach(button => button.addEventListener("click", () => {
     const paragraph = document.querySelector('.reader-paragraph.original[data-paragraph-id="' + CSS.escape(button.dataset.noteParagraph) + '"]');
