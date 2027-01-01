@@ -1,4 +1,4 @@
-import { getAll, get, put, remove, exportPersonalData, importPersonalData } from "./storage.js";
+import { getAll, get, put, remove, exportPersonalData, importPersonalData } from "./storage.js?v=20270101-db-3";
 
 const $ = selector => document.querySelector(selector);
 const state = { manifest: null, book: null, chapter: null, chapterData: null, sentenceAlignment: null, mode: "parallel", selection: null, editingAnnotationId: null, activeHighlightId: null, annotationCache: [], vocabularyCache: [], readingTimeCache: [], fontSize: 17, lineHeight: 1.9, readingWidth: 1080 };
