@@ -3,3 +3,14 @@
 
 .book-cover img{width:100%;height:100%;object-fit:cover;display:block}.paragraph-wrap{position:relative}.paragraph-note-trigger{position:absolute;right:0;top:-7px;z-index:2;opacity:0;border:0;background:#f0f1eb;color:#637264;padding:4px 7px;font-size:9px;border-radius:3px;cursor:pointer;transition:opacity .15s}.paragraph-wrap:hover .paragraph-note-trigger,.paragraph-note-trigger:focus{opacity:1}
 @media(hover:none){.paragraph-note-trigger{opacity:1}}
+/* Independent bilingual reading panes and persistent reading annotations. */
+.reader-content[data-mode=parallel]{align-items:stretch}
+.reader-column{min-height:0}
+.column-scroll{height:min(72vh,860px);min-height:360px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:0 8px 18px 0}
+.reader-content[data-mode=original] .column-scroll,.reader-content[data-mode=translation] .column-scroll{height:min(78vh,1000px)}
+.reader-paragraph.original{font-family:Georgia,"Times New Roman",serif}
+.reader-paragraph.translation{font-family:"Noto Serif SC","Songti SC",serif}
+.word.word-saved{background:#e8dfb9;border-bottom:1px solid #a18b45;border-radius:2px;padding:0 1px}
+.paragraph-note-marker{position:relative;z-index:2;margin:0 4px 2px 0;border:1px solid #c4cbbb;background:#e9eee5;color:#465b48;border-radius:3px;padding:2px 6px;font-size:10px;cursor:pointer}
+.paragraph-note-marker:hover{background:#dce6d8}
+@media(max-width:620px){.column-scroll{height:62vh;min-height:280px}.reader-content[data-mode=parallel] .reader-column.translation{border-top:0;padding-top:0;margin-top:0}}
