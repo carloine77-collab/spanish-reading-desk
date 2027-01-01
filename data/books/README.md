@@ -1,11 +1,6 @@
 # Book content schema
 
-The library is a static, version-controlled content collection. Add a book by:
-
-1. Adding a metadata entry to `data/library.json`.
-2. Adding one chapter JSON file per chapter under `data/books/<book-id>/`.
-3. Keeping the Spanish source text and Chinese translation in separate fields/files.
-4. Giving every paragraph a permanent `id` and one or more `alignmentIds`.
+Static book content is version-controlled in GitHub. The Spanish source and Chinese translation are stored in separate files. Personal reading records must never be written into these files.
 
 ## Library manifest
 
@@ -23,7 +18,9 @@ The library is a static, version-controlled content collection. Add a book by:
         {
           "id": "chapter-01",
           "title": "Chapter title",
-          "path": "./data/books/stable-book-id/chapter-01.json"
+          "path": "./data/books/stable-book-id/chapter-01.json",
+          "originalPath": "./data/books/stable-book-id/original.json",
+          "translationPath": "./data/books/stable-book-id/translation.json"
         }
       ]
     }
@@ -31,7 +28,11 @@ The library is a static, version-controlled content collection. Add a book by:
 }
 ```
 
-## Chapter data
+## Chapter structure and alignment
+
+The chapter file contains section structure and separate paragraph-ID lists for each language. The IDs need not match between languages. A shared `alignmentId` connects corresponding units, allowing one-to-one, one-to-many, many-to-one, and many-to-many alignment.
+
+`chapter-01.json`:
 
 ```json
 {
@@ -43,29 +44,50 @@ The library is a static, version-controlled content collection. Add a book by:
     {
       "id": "section-01",
       "title": "Section heading",
-      "paragraphs": [
-        {
-          "id": "p-0001",
-          "alignmentIds": ["a-0001"],
-          "original": "Spanish source paragraph.",
-          "translation": "对应的中文译文。"
-        },
-        {
-          "id": "p-0002",
-          "alignmentIds": ["a-0002", "a-0003"],
-          "original": "A paragraph aligned with two translation units.",
-          "translation": "第一部分译文。"
-        }
-      ]
+      "originalParagraphs": ["es-p-0001", "es-p-0002"],
+      "translationParagraphs": ["zh-p-0001"]
     }
   ]
 }
 ```
 
-A shared `alignmentId` can occur on multiple source paragraphs and multiple translation paragraphs. This supports one-to-one, one-to-many, many-to-one, and many-to-many alignment. Keep paragraph IDs stable when editing translations; do not recycle IDs for different passages.
+`original.json`:
 
-For larger works, `original.json` and `translation.json` may be stored separately and joined by stable paragraph IDs. The reader's initial schema keeps both language strings in the chapter object for straightforward rendering; the ingestion workflow can emit a split representation later without changing the paragraph identity contract.
+```json
+{
+  "paragraphs": [
+    {
+      "id": "es-p-0001",
+      "alignmentIds": ["align-0001"],
+      "text": "Spanish source paragraph."
+    },
+    {
+      "id": "es-p-0002",
+      "alignmentIds": ["align-0002"],
+      "text": "A second Spanish paragraph."
+    }
+  ]
+}
+```
+
+`translation.json`:
+
+```json
+{
+  "paragraphs": [
+    {
+      "id": "zh-p-0001",
+      "alignmentIds": ["align-0001", "align-0002"],
+      "text": "与前面两个西语段落对应的中文译文。"
+    }
+  ]
+}
+```
+
+A paragraph's ID is permanent. Keep it stable when revising a translation or correcting text; never recycle an ID for a different passage. Every paragraph has one or more alignment IDs. Matching alignment IDs drive hover highlighting.
+
+For compatibility, the reader also accepts a compact chapter format in which each paragraph object contains `id`, `alignmentIds`, `original`, and `translation`; the split-file format above is preferred because the source and translation remain separate.
 
 ## Personal data boundary
 
-Never store personal highlights, annotations, vocabulary, chapter notes, or reading positions in these static content files. Those records belong to browser IndexedDB and are keyed by book/chapter/paragraph IDs.
+Highlights, annotations, chapter notes, vocabulary, and reading progress are stored only in browser IndexedDB. Their records reference stable book, chapter, and paragraph IDs. Updating or replacing static book files must not delete or overwrite these IndexedDB records.
